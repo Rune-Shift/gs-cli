@@ -16,6 +16,9 @@ thiserror = "1.0.61"
 clap = { version = "4.5.7", features = ["derive"] }
 colored = "2.1.0"
 
+# Error Handling
+anyhow = "1.0.104"
+
 [profile.release]
 strip = true  # Automatically strip symbols from the binary.
 opt-level = "z"
