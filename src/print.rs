@@ -1,16 +1,13 @@
 #![allow(dead_code)]
-use colored::Colorize;
 
-pub fn fprint(message: String, message_type: MessageType) {
-    match message_type {
-        MessageType::Error => println!("{}", message.red().bold(),),
-        MessageType::Info => println!("{}", message.blue().bold()),
-        MessageType::Success => println!("{}", message.green().bold()),
+use std::process;
+
+pub fn fprint(message: &str, exit_code: i32) -> ! {
+    if exit_code == 0 {
+        println!("{}", message);
+    } else {
+        eprintln!("{}", message);
     }
-}
 
-pub enum MessageType {
-    Info,
-    Error,
-    Success,
+    process::exit(exit_code);
 }
