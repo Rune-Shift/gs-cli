@@ -1,5 +1,5 @@
 use crate::error::Error;
-use crate::gs_args::PRData;
+use crate::cli_args::gs_args::PRData;
 use crate::sheet;
 use crate::sheet_model::SheetModel;
 use google_sheets4::api::ValueRange;
@@ -99,7 +99,7 @@ pub async fn fetch(
     sheet_id: &str,
     sheet_name: &str,
 ) -> Result<String, Error> {
-    let response = sheet::fetch(hub, sheet_id, format!("{}!A:Z", sheet_name).as_str()).await?;
+    let response = sheet::fetch(hub, sheet_id, format!("{}!A:ZZZ", sheet_name).as_str()).await?;
     let range = response.range.unwrap_or_else(String::new);
     let sheet_model = SheetModel {
         range,
