@@ -20,44 +20,16 @@ pub struct GSArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Add PR to sheet
-    #[command(arg_required_else_help = true)]
-    Add(PRData),
-
-    /// Mark PR as done
-    Done(GitBranchWrapper),
-
     /// Get prettified sheet data
     Get(GetArgs),
 
     /// Add data to the sheet
     #[command(arg_required_else_help = true)]
     Post(PostArgs),
-}
 
-#[derive(Debug, Args)]
-pub struct GitBranchWrapper {
-    #[command(subcommand)]
-    pub command: GitBranch,
-}
-
-#[derive(Debug, Subcommand)]
-pub enum GitBranch {
-    /// Mark PR as merged in rc
+    /// Add data to the sheet
     #[command(arg_required_else_help = true)]
-    Rc(PRTitle),
-
-    /// Mark PR as merged in master
-    #[command(arg_required_else_help = true)]
-    Master(PRTitle),
-}
-
-#[derive(Debug, Args)]
-pub struct PRTitle {
-    /// List of pr title to be marked as done
-    /// Ech item to be preceded with -t or --title
-    #[arg(short, long)]
-    pub title: Vec<String>,
+    Patch(PatchArgs),
 }
 
 /// Additional optional arguments for Get command
@@ -73,15 +45,22 @@ pub struct GetArgs {
 /// Additional optional arguments for Post command
 #[derive(Debug, Args)]
 pub struct PostArgs {
-    #[arg(short, long)]
+    #[arg(short, long, required = true)]
     pub data: Vec<String>,
 }
 
+/// Additional optional arguments for Post command
 #[derive(Debug, Args)]
-pub struct PRData {
-    /// PR information;
-    /// List of data to be added to the sheet
-    /// Each item to be preceded with -d or --data
-    #[arg(short, long)]
+pub struct PatchArgs {
+    #[arg(short, long, required = true)]
     pub data: Vec<String>,
+
+    #[arg(short, long)]
+    pub range: Option<String>,
+
+    #[arg(short, long, required = true)]
+    pub filter: Vec<String>,
+
+    #[arg(long)]
+    pub dry_run: bool,
 }
