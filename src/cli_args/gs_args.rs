@@ -5,16 +5,16 @@ pub struct GSArgs {
     #[command(subcommand)]
     pub command: Command,
 
-    #[arg(long, global = true, required = false)]
+    #[arg(long, global = true)]
     pub credential: Option<String>,
 
-    #[arg(long, global = true, required = false)]
+    #[arg(long, global = true)]
     pub oauth_client: Option<String>,
 
-    #[arg(long, global = true, required = false)]
+    #[arg(long, global = true)]
     pub sheet_id: String,
 
-    #[arg(long, global = true, required = false)]
+    #[arg(long, global = true)]
     pub sheet_name: String,
 }
 
@@ -36,7 +36,7 @@ pub enum Command {
     Delete(DeleteArgs),
 }
 
-/// Additional optional arguments for Get command
+/// Arguments for Get command
 #[derive(Debug, Args)]
 pub struct GetArgs {
     #[arg(short, long)]
@@ -46,14 +46,14 @@ pub struct GetArgs {
     pub filter: Vec<String>,
 }
 
-/// Additional optional arguments for Post command
+/// Arguments for Post command
 #[derive(Debug, Args)]
 pub struct PostArgs {
     #[arg(short, long, required = true)]
     pub data: Vec<String>,
 }
 
-/// Additional optional arguments for Patch command
+/// Arguments for Patch command
 #[derive(Debug, Args)]
 pub struct PatchArgs {
     #[arg(short, long, required = true)]
@@ -69,7 +69,7 @@ pub struct PatchArgs {
     pub dry_run: bool,
 }
 
-/// Additional optional arguments for Delete command
+/// Arguments for Delete command
 #[derive(Debug, Args)]
 pub struct DeleteArgs {
     #[arg(short, long)]
