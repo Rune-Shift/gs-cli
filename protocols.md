@@ -71,7 +71,7 @@ Two consequences, handled by gs for you:
 
 | Item | Decision |
 |---|---|
-| Exit codes | `0` = success, `1` = any error |
+| Exit codes | `0` = success, `1` = any error, `2` = bad command line (missing or unknown flag) |
 | Output streams | Data → stdout; errors and warnings → stderr |
 | Successful writes | `post`/`patch`/`delete` print nothing — the exit code is the confirmation |
 | Connection flags | `--credential`, `--oauth-client`, `--sheet-id`, `--sheet-name` — flags only |
@@ -141,10 +141,9 @@ gs get --filter 1A=x                            # ERROR: '1A' is not a column
 
 ## 7. Commands: `post`, `patch`, `delete`
 
-Flags: `post` takes `--data` (`-d`). `patch`/`delete` also take `--filter` (`-f`),
-`--range` (`-r`), and `--dry-run`.
-
 ### `gs post` — add rows
+
+Flags: `--data` (`-d`).
 
 Each `--data` flag adds **one row**: a JSON array of strings, filled left to right starting
 at column A (first element = A). Repeat `--data` to add more rows.
@@ -172,11 +171,14 @@ gs post --data '["103","New PR"]' --data '["104","Other"]' # two rows
 
 ### `gs patch` — update one row
 
+Flags: `--filter` (`-f`), `--data` (`-d`), `--range` (`-r`), `--dry-run`.
+
 A patch finds **one** row and changes it.
 
 ```bash
 gs patch --filter A=a1 --data B=New                 # the row where A=a1 gets B=New
 gs patch --filter A=a1 --data B=New --data C=done      # that row gets B=New and C=done
+gs patch --dry-run --filter A=a1 --data B=New        # shows the row, writes nothing
 ```
 
 **Finding the row** — `--filter`, with the same rules as `get`.
@@ -208,39 +210,34 @@ If two rows match, run `gs get --filter A=a1` to see both — get is not limited
 Writes use the same mode as post (typed-in-UI parsing, same side effects),
 in one API call.
 
+**Preview** — `--dry-run` prints the row that would be updated and writes nothing.
+The output is the same `get` gives for the same selector — you already know your own
+`--data` values; what you need to see is which row gets picked. Same parsing, same
+errors; the exactly-one-row rule still applies. Exit 0, JSON on stdout.
+
 ### `gs delete` — remove rows
+
+Flags: `--filter` (`-f`), `--range` (`-r`), `--dry-run`.
 
 ```bash
 gs delete --filter B=done                # every row whose B is done
 gs delete --filter A=a1 --filter A=a2         # rows where A is a1 or a2
+gs delete --dry-run --filter B=done       # shows the rows, deletes nothing
 ```
 
 - Selector: `--filter`, same rules as get/patch. Whole sheet, or the `--range` part if you
   give one (`--filter` columns must be inside the range).
 - Every matching row is deleted. Unlike patch, there is no "exactly one" rule — delete
   is for bulk work. Use `--dry-run` to check the scope first.
+- `--dry-run` prints the rows that would be deleted and deletes nothing — the same
+  output `get` gives for the same selector. Same parsing, same errors. Exit 0,
+  JSON on stdout.
 - No `--filter` → error.
 - No matches → exit `0`, nothing deleted, no output. Nothing was destroyed, so this is
   safe; scripts can run delete repeatedly without failing.
 - Rows are really deleted, not just cleared: rows below shift up. That's fine, because
   rows are identified by content, not position. Scattered rows are removed bottom-up in
   one batch call, so row numbers never shift mid-operation.
-
-### `--dry-run` — preview for `patch` and `delete`
-
-```bash
-gs patch  --dry-run --filter A=a1 --data B=New        # shows the row that would be updated
-gs delete --dry-run --filter B=done                # shows the rows that would be deleted
-```
-
-- gs fetches the sheet, runs the selector, prints the matching rows, writes nothing.
-- The output is the same `get` would give for the same selector. Both commands preview
-  the same way: "this is what you are about to act on." Patch shows the target row as it
-  is now — you already know your own `--data` values; what you need to see is which row
-  gets picked.
-- Everything else behaves exactly like the real command: same parsing, same errors —
-  and patch's "exactly one row" rule still applies.
-- Exit `0`; JSON on stdout.
 
 ---
 
