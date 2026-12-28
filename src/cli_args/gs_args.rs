@@ -6,7 +6,10 @@ pub struct GSArgs {
     pub command: Command,
 
     #[arg(long, global = true, required = false)]
-    pub credential: String,
+    pub credential: Option<String>,
+
+    #[arg(long, global = true, required = false)]
+    pub oauth_client: Option<String>,
 
     #[arg(long, global = true, required = false)]
     pub sheet_id: String,
@@ -24,8 +27,8 @@ pub enum Command {
     /// Mark PR as done
     Done(GitBranchWrapper),
 
-    /// Fetch prettified google sheet data
-    Fetch,
+    /// Get prettified google sheet data
+    Get(GetArgs),
 }
 
 #[derive(Debug, Args)]
@@ -51,6 +54,16 @@ pub struct PRTitle {
     /// Ech item to be preceded with -t or --title
     #[arg(short, long)]
     pub title: Vec<String>,
+}
+
+/// Additional optional arguments for Get command
+#[derive(Debug, Args)]
+pub struct GetArgs {
+    #[arg(short, long)]
+    pub range: Option<String>,
+
+    #[arg(short, long)]
+    pub filter: Vec<String>,
 }
 
 #[derive(Debug, Args)]
