@@ -27,8 +27,12 @@ pub enum Command {
     /// Mark PR as done
     Done(GitBranchWrapper),
 
-    /// Get prettified google sheet data
+    /// Get prettified sheet data
     Get(GetArgs),
+
+    /// Add data to the sheet
+    #[command(arg_required_else_help = true)]
+    Post(PostArgs),
 }
 
 #[derive(Debug, Args)]
@@ -64,6 +68,13 @@ pub struct GetArgs {
 
     #[arg(short, long)]
     pub filter: Vec<String>,
+}
+
+/// Additional optional arguments for Post command
+#[derive(Debug, Args)]
+pub struct PostArgs {
+    #[arg(short, long)]
+    pub data: Vec<String>,
 }
 
 #[derive(Debug, Args)]
