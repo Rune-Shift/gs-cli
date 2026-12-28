@@ -27,9 +27,13 @@ pub enum Command {
     #[command(arg_required_else_help = true)]
     Post(PostArgs),
 
-    /// Add data to the sheet
+    /// Update data in the sheet
     #[command(arg_required_else_help = true)]
     Patch(PatchArgs),
+
+    /// Remove data from the sheet
+    #[command(arg_required_else_help = true)]
+    Delete(DeleteArgs),
 }
 
 /// Additional optional arguments for Get command
@@ -49,12 +53,25 @@ pub struct PostArgs {
     pub data: Vec<String>,
 }
 
-/// Additional optional arguments for Post command
+/// Additional optional arguments for Patch command
 #[derive(Debug, Args)]
 pub struct PatchArgs {
     #[arg(short, long, required = true)]
     pub data: Vec<String>,
 
+    #[arg(short, long)]
+    pub range: Option<String>,
+
+    #[arg(short, long, required = true)]
+    pub filter: Vec<String>,
+
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+/// Additional optional arguments for Delete command
+#[derive(Debug, Args)]
+pub struct DeleteArgs {
     #[arg(short, long)]
     pub range: Option<String>,
 
