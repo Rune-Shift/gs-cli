@@ -1,27 +1,23 @@
-use crate::error::Error;
+use anyhow::{Context, Result};
 use google_sheets4 as sheets4;
-use google_sheets4::api::{AppendValuesResponse, BatchUpdateValuesRequest, BatchUpdateValuesResponse, ValueRange};
+use google_sheets4::api::{
+    AppendValuesResponse, BatchUpdateValuesRequest, BatchUpdateValuesResponse, ValueRange,
+};
 use hyper::client::HttpConnector;
 use hyper::Client;
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use serde_json::Value;
 use sheets4::{oauth2, oauth2::ServiceAccountAuthenticator, Sheets};
-use std::result::Result;
 
-pub async fn get(file: String) -> Result<Sheets<HttpsConnector<HttpConnector>>, Error> {
+pub async fn get(file: String) -> Result<Sheets<HttpsConnector<HttpConnector>>> {
     let credentials = oauth2::read_service_account_key(file)
         .await
-        .map_err(|e| Error::new("Cannot read credentials, an error occurred".to_string(), e))?;
+        .with_context(|| "Cannot read credentials, an error occurred")?;
 
     let authorization = ServiceAccountAuthenticator::builder(credentials)
         .build()
         .await
-        .map_err(|e| {
-            Error::new(
-                "There was an error trying to build connection with authenticator".to_string(),
-                e,
-            )
-        })?;
+        .with_context(|| "There was an error trying to build connection with authenticator")?;
 
     let connector = HttpsConnectorBuilder::new()
         .with_native_roots()
@@ -39,13 +35,13 @@ pub async fn fetch(
     hub: &Sheets<HttpsConnector<HttpConnector>>,
     sheet_id: &str,
     range: &str,
-) -> Result<ValueRange, Error> {
+) -> Result<ValueRange> {
     let (_, response) = hub
         .spreadsheets()
         .values_get(sheet_id, range)
         .doit()
         .await
-        .map_err(|e| Error::new("Could not fetch data".to_string(), e))?;
+        .with_context(|| "Could not fetch data")?;
 
     Ok(response)
 }
@@ -55,7 +51,7 @@ pub async fn append(
     data: Vec<Value>,
     sheet_id: &str,
     range: &str,
-) -> Result<AppendValuesResponse, Error> {
+) -> Result<AppendValuesResponse> {
     let request = ValueRange {
         major_dimension: None,
         range: None,
@@ -68,7 +64,7 @@ pub async fn append(
         .value_input_option("USER_ENTERED")
         .doit()
         .await
-        .map_err(|e| Error::new("Could not populate data".to_string(), e))?;
+        .with_context(|| "Could not populate data")?;
 
     Ok(response)
 }
@@ -77,7 +73,7 @@ pub async fn update(
     hub: &Sheets<HttpsConnector<HttpConnector>>,
     data: Vec<ValueRange>,
     sheet_id: &str,
-) -> Result<BatchUpdateValuesResponse, Error> {
+) -> Result<BatchUpdateValuesResponse> {
     let batch_request = BatchUpdateValuesRequest {
         data: Some(data),
         include_values_in_response: None,
@@ -91,7 +87,7 @@ pub async fn update(
         .values_batch_update(batch_request, sheet_id)
         .doit()
         .await
-        .map_err(|e| Error::new("Could not update data".to_string(), e))?;
+        .with_context(|| "Could not update data")?;
 
     Ok(response)
 }

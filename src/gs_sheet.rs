@@ -1,6 +1,6 @@
-use crate::error::Error;
 use crate::sheet;
 use crate::sheet_model::SheetModel;
+use anyhow::{Context, Result};
 use google_sheets4::Sheets;
 use hyper::client::HttpConnector;
 use hyper_rustls::HttpsConnector;
@@ -11,7 +11,7 @@ pub async fn fetch(
     hub: &Sheets<HttpsConnector<HttpConnector>>,
     sheet_id: &str,
     sheet_name: &str,
-) -> Result<String, Error> {
+) -> Result<String> {
     let response = sheet::fetch(hub, sheet_id, format!("{}!A:ZZZ", sheet_name).as_str()).await?;
     let range = response.range.unwrap_or_else(String::new);
     let sheet_model = SheetModel {
@@ -19,8 +19,8 @@ pub async fn fetch(
         values: process_sheet_data(response.values),
     };
 
-    let serialized_sheet_model = serde_json::to_string(&sheet_model)
-        .map_err(|e| Error::new("Could not serialize sheet data".to_string(), e))?;
+    let serialized_sheet_model =
+        serde_json::to_string(&sheet_model).with_context(|| "Could not serialize sheet data")?;
 
     Ok(serialized_sheet_model)
 }
