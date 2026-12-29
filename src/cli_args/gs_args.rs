@@ -11,10 +11,10 @@ pub struct GSArgs {
     #[arg(long, global = true)]
     pub oauth_client: Option<String>,
 
-    #[arg(long, global = true)]
+    #[arg(long, global = true, required = false)]
     pub sheet_id: String,
 
-    #[arg(long, global = true)]
+    #[arg(long, global = true, required = false)]
     pub sheet_name: String,
 }
 
