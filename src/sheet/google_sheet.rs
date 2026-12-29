@@ -4,50 +4,11 @@ use google_sheets4::api::{
     AppendValuesResponse, BatchUpdateValuesRequest, BatchUpdateValuesResponse, ValueRange,
 };
 use hyper::client::HttpConnector;
-use hyper::Client;
-use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use hyper_rustls::HttpsConnector;
 use serde_json::Value;
-use sheets4::{oauth2, oauth2::ServiceAccountAuthenticator, Sheets};
+use sheets4::Sheets;
 
-type SheetClient = Sheets<HttpsConnector<HttpConnector>>;
-
-pub async fn prepare_sheet_client(file: String) -> Result<SheetClient> {
-    let credentials = oauth2::read_service_account_key(file)
-        .await
-        .with_context(|| "Cannot read credentials, an error occurred")?;
-
-    let authorization = ServiceAccountAuthenticator::builder(credentials)
-        .build()
-        .await
-        .with_context(|| "There was an error trying to build connection with authenticator")?;
-
-    let connector = HttpsConnectorBuilder::new()
-        .with_native_roots()
-        .https_or_http()
-        .enable_http1()
-        .enable_http2()
-        .build();
-
-    let client = Client::builder().build(connector);
-
-    Ok(Sheets::new(client, authorization))
-}
-
-pub async fn fetch(
-    hub: &Sheets<HttpsConnector<HttpConnector>>,
-    sheet_id: &str,
-    range: &str,
-) -> Result<ValueRange> {
-    let (_, response) = hub
-        .spreadsheets()
-        .values_get(sheet_id, range)
-        .doit()
-        .await
-        .with_context(|| "Could not fetch data")?;
-
-    Ok(response)
-}
-
+#[allow(dead_code)]
 pub async fn append(
     hub: &Sheets<HttpsConnector<HttpConnector>>,
     data: Vec<Value>,
@@ -71,6 +32,7 @@ pub async fn append(
     Ok(response)
 }
 
+#[allow(dead_code)]
 pub async fn update(
     hub: &Sheets<HttpsConnector<HttpConnector>>,
     data: Vec<ValueRange>,
