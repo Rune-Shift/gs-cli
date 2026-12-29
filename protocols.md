@@ -29,25 +29,28 @@ Four commands: `get`, `post`, `patch`, `delete`.
 
 ## 3. Output format
 
-`gs get` prints JSON: one object per row — column letter → that row's value in that column.
+`gs get` prints JSON: the `range` the API returned (with the tab name), and a `values` list — one object per row, column letter → that row's value in that column.
 
 ```json
-[
-  {"A": "a1", "B": "b1", "C": "c1"},
-  {"A": "a2", "B": "", "C": "c2"},
-  {"A": "a3", "B": "b3", "C": "c3"}
-]
+{
+  "range": "Sheet1!A1:C3",
+  "values": [
+    {"A": "a1", "B": "b1", "C": "c1"},
+    {"A": "a2", "B": "", "C": "c2"},
+    {"A": "a3", "B": "b3", "C": "c3"}
+  ]
+}
 ```
 
-1. One object per row; rows in sheet order.
+1. One object per row inside `values`; rows in sheet order.
 2. Keys are column letters. Every row carries the same key set — no row is missing a key.
 3. Empty cell = `""`.
 4. Only used columns are printed. A fully empty column between used ones is kept, in place — every row carries that key with `""`.
 5. Keys match the range you asked for: `--range I:J` → keys `I`, `J`.
 6. Within a row, keys appear in sheet order — numeric, not alphabetical (§2): `Z` before `AA`.
-7. Empty sheet or no results → `[]`.
+7. Empty sheet or no results → `values` is `[]`.
 8. All values are strings.
-9. With `--filter`, only the matching rows are printed, in sheet order.
+9. With `--filter`, only the matching rows are printed inside `values`, in sheet order.
 
 ---
 
@@ -122,7 +125,7 @@ gs get --filter C=x --filter C=y                     # C=x OR C=y
 
 ### Behavior
 
-- No matches → prints `[]`, exit `0`.
+- No matches → `values` is `[]`, exit `0`.
 
 ### Examples
 
