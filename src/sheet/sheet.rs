@@ -46,7 +46,7 @@ impl Sheet {
         })
     }
 
-    pub async fn get(self: Self, args: GetArgs) -> Result<String> {
+    pub async fn get(self: &Self, args: GetArgs) -> Result<String> {
         let range = args.range.as_deref().unwrap_or("A:ZZZ");
         let range = format!("{}!{}", self.name, range);
 
