@@ -21,3 +21,38 @@ pub fn index_to_column_name(index: u32) -> String {
     labels.reverse();
     labels.join("")
 }
+
+pub fn column_name_to_index(range: &str) -> Option<u32> {
+    return match get_min_from_range(range) {
+        Some(min_in_range) => {
+            let mut index = 0;
+            for char in min_in_range.chars() {
+                index = (index * 26) + letter_to_index(&char.to_string())
+            }
+
+            Some(index)
+        }
+        None => None,
+    };
+}
+
+pub fn get_min_from_range(range: &str) -> Option<String> {
+    let splits = range.split_once("!");
+
+    return match splits {
+        Some(value) => {
+            let min_range_name: String = value
+                .1
+                .chars()
+                .take_while(|c| c.is_ascii_alphabetic())
+                .collect();
+
+            Some(min_range_name)
+        }
+        None => None,
+    };
+}
+
+fn letter_to_index(letter: &str) -> u32 {
+    (letter.to_ascii_uppercase().as_bytes()[0] - b'A' + 1) as u32
+}
