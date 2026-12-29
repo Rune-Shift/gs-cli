@@ -9,7 +9,9 @@ use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use serde_json::Value;
 use sheets4::{oauth2, oauth2::ServiceAccountAuthenticator, Sheets};
 
-pub async fn get(file: String) -> Result<Sheets<HttpsConnector<HttpConnector>>> {
+type SheetClient = Sheets<HttpsConnector<HttpConnector>>;
+
+pub async fn prepare_sheet_client(file: String) -> Result<SheetClient> {
     let credentials = oauth2::read_service_account_key(file)
         .await
         .with_context(|| "Cannot read credentials, an error occurred")?;
