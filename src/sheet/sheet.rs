@@ -48,6 +48,9 @@ impl Sheet {
 
     pub async fn get(self: &Self, args: GetArgs) -> Result<String> {
         let range = args.range.as_deref().unwrap_or("A:ZZZ");
+        let filters = process_filter_data(args.filter)?;
+
+        guard_filters(range, &filters)?;
 
         let (_, response) = self
             .client
@@ -64,7 +67,7 @@ impl Sheet {
 
         let sheet_model = SheetModel {
             range: response_range.clone(),
-            values: filter_sheet_data(processed_data, args.filter, range.to_owned())?,
+            values: filter_sheet_data(processed_data, filters),
         };
 
         let serialized_sheet_model = serde_json::to_string(&sheet_model)
@@ -104,32 +107,10 @@ fn process_sheet_data(
 
 fn filter_sheet_data(
     data: Vec<Map<String, Value>>,
-    filters: Vec<String>,
-    args_range: String,
-) -> Result<Vec<Map<String, Value>>> {
+    filters: HashMap<String, Vec<String>>,
+) -> Vec<Map<String, Value>> {
     if filters.is_empty() {
-        return Ok(data);
-    }
-
-    let filters = process_filter_data(filters)?;
-    let (min, max) = column_range_to_index(&format!("name!{}", args_range))
-        .context("Could not parse the range")?;
-
-    let mut filters_not_in_range: Vec<String> = vec![];
-    for (name, _) in &filters {
-        let index = column_to_index(name.to_owned());
-
-        if index < min || index > max {
-            filters_not_in_range.push(name.to_owned());
-        }
-    }
-
-    if !filters_not_in_range.is_empty() {
-        return Err(anyhow!(format!(
-            "Filter column(s) [{}] are not inside range {}",
-            filters_not_in_range.join(", "),
-            args_range
-        )));
+        return data;
     }
 
     let filtered: Vec<Map<String, Value>> = data
@@ -151,7 +132,7 @@ fn filter_sheet_data(
         })
         .collect();
 
-    Ok(filtered)
+    filtered
 }
 
 fn process_filter_data(raw_filters: Vec<String>) -> Result<HashMap<String, Vec<String>>> {
@@ -165,7 +146,7 @@ fn process_filter_data(raw_filters: Vec<String>) -> Result<HashMap<String, Vec<S
 
         let column = match valid_column(column) {
             Some(column) => column,
-            None => return Err(anyhow!(format!("'{}' is not a valid column", column))),
+            None => return Err(anyhow!("'{}' is not a valid column", column)),
         };
 
         filters.entry(column).or_default().push(value.to_string());
@@ -181,4 +162,28 @@ fn valid_column(col: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+fn guard_filters(args_range: &str, filters: &HashMap<String, Vec<String>>) -> Result<()> {
+    let (min, max) = column_range_to_index(&format!("name!{}", args_range))
+        .context("Could not parse the range")?;
+
+    let mut filters_not_in_range: Vec<String> = vec![];
+    for (name, _) in filters {
+        let index = column_to_index(name.to_owned());
+
+        if index < min || index > max {
+            filters_not_in_range.push(name.to_owned());
+        }
+    }
+
+    if !filters_not_in_range.is_empty() {
+        return Err(anyhow!(
+            "Filter column(s) [{}] are not inside range {}",
+            filters_not_in_range.join(", "),
+            args_range
+        ));
+    }
+
+    Ok(())
 }
