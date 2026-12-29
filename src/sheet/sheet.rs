@@ -1,15 +1,17 @@
-use std::collections::HashMap;
-
 use anyhow::{Context, Result};
 use google_sheets4 as sheets4;
 
 use hyper::client::HttpConnector;
 use hyper::Client;
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sheets4::{oauth2, oauth2::ServiceAccountAuthenticator, Sheets};
 
-use crate::{cli_args::gs_args::GetArgs, sheet_model::SheetModel};
+use crate::{
+    cli_args::gs_args::GetArgs,
+    sheet_model::SheetModel,
+    utils::column_util::{column_name_to_index, index_to_column_name},
+};
 
 pub struct Sheet {
     pub id: String,
@@ -50,15 +52,15 @@ impl Sheet {
             .client
             .spreadsheets()
             .values_get(&self.id, &range)
+            .add_scope("https://www.googleapis.com/auth/spreadsheets")
             .doit()
             .await
             .with_context(|| "Could not fetch data")?;
 
         let range = response.range.unwrap_or_else(String::new);
-
         let sheet_model = SheetModel {
-            range,
-            values: Self::process_sheet_data(response.values),
+            range: range.clone(),
+            values: process_sheet_data(&range, response.values)?,
         };
 
         let serialized_sheet_model = serde_json::to_string(&sheet_model)
@@ -66,52 +68,31 @@ impl Sheet {
 
         Ok(serialized_sheet_model)
     }
+}
 
-    fn process_sheet_data(raw_values: Option<Vec<Vec<Value>>>) -> Vec<HashMap<String, String>> {
-        let mut values: Vec<HashMap<String, String>> = vec![];
+fn process_sheet_data(
+    range: &str,
+    raw_values: Option<Vec<Vec<Value>>>,
+) -> Result<Vec<Map<String, Value>>> {
+    let mut values: Vec<Map<String, Value>> = vec![];
 
-        match raw_values {
-            None => { /*no-op*/ }
-            Some(raw_values) => {
-                if raw_values.len() > 0 {
-                    let mut headers = raw_values[0].clone();
+    match raw_values {
+        None => { /*no-op*/ }
+        Some(raw_values) => {
+            let max_length = raw_values.iter().map(|row| row.len()).max().unwrap_or(0);
+            let index_padding = column_name_to_index(range).context("Could not parse the range")?;
 
-                    // Remove empty items
-                    headers.retain(|x| {
-                        if let Value::String(v) = x {
-                            return !v.is_empty();
-                        }
-                        false
-                    });
-
-                    for (index, raw_value) in raw_values.iter().enumerate() {
-                        // The first row contains the headers; so it can be skipped
-                        if index == 0 {
-                            continue;
-                        }
-
-                        let mut map = HashMap::<String, String>::new();
-                        for i in 0..headers.len() {
-                            let key = if let Value::String(v) = &headers[i] {
-                                v.clone()
-                            } else {
-                                "".to_string()
-                            };
-
-                            let value = if let Value::String(v) = &raw_value[i] {
-                                v.clone()
-                            } else {
-                                "".to_string()
-                            };
-
-                            map.insert(key, value);
-                        }
-                        values.push(map);
-                    }
+            for rows in raw_values {
+                let mut map = Map::<String, Value>::new();
+                for i in 0..max_length {
+                    let cell_value = rows.get(i).and_then(|v| v.as_str()).unwrap_or("");
+                    let column_name = index_to_column_name((i as u32) + index_padding);
+                    map.insert(column_name, Value::String(cell_value.to_string()));
                 }
+                values.push(map);
             }
         }
-
-        values
     }
+
+    Ok(values)
 }
