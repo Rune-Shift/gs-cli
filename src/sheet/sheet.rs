@@ -12,7 +12,7 @@ use sheets4::{oauth2, oauth2::ServiceAccountAuthenticator, Sheets};
 use crate::{
     cli_args::gs_args::GetArgs,
     sheet_model::SheetModel,
-    utils::column_util::{column_name_to_index, index_to_column_name},
+    utils::column_util::{column_range_to_index, column_to_index, index_to_column_name},
 };
 
 pub struct Sheet {
@@ -48,24 +48,23 @@ impl Sheet {
 
     pub async fn get(self: &Self, args: GetArgs) -> Result<String> {
         let range = args.range.as_deref().unwrap_or("A:ZZZ");
-        let range = format!("{}!{}", self.name, range);
 
         let (_, response) = self
             .client
             .spreadsheets()
-            .values_get(&self.id, &range)
+            .values_get(&self.id, &format!("{}!{}", self.name, range))
             .add_scope("https://www.googleapis.com/auth/spreadsheets")
             .doit()
             .await
             .with_context(|| "Could not fetch data")?;
 
-        let range = response.range.unwrap_or_else(String::new);
+        let response_range = response.range.unwrap_or_else(String::new);
 
-        let processed_data = process_sheet_data(&range, response.values)?;
+        let processed_data = process_sheet_data(&response_range, response.values)?;
 
         let sheet_model = SheetModel {
-            range: range.clone(),
-            values: filter_sheet_data(processed_data, args.filter)?,
+            range: response_range.clone(),
+            values: filter_sheet_data(processed_data, args.filter, range.to_owned())?,
         };
 
         let serialized_sheet_model = serde_json::to_string(&sheet_model)
@@ -85,7 +84,8 @@ fn process_sheet_data(
         None => { /*no-op*/ }
         Some(raw_values) => {
             let max_length = raw_values.iter().map(|row| row.len()).max().unwrap_or(0);
-            let index_padding = column_name_to_index(range).context("Could not parse the range")?;
+            let (index_padding, _) =
+                column_range_to_index(range).context("Could not parse the range")?;
 
             for rows in raw_values {
                 let mut map = Map::<String, Value>::new();
@@ -105,12 +105,32 @@ fn process_sheet_data(
 fn filter_sheet_data(
     data: Vec<Map<String, Value>>,
     filters: Vec<String>,
+    args_range: String,
 ) -> Result<Vec<Map<String, Value>>> {
     if filters.is_empty() {
         return Ok(data);
     }
 
     let filters = process_filter_data(filters)?;
+    let (min, max) = column_range_to_index(&format!("name!{}", args_range))
+        .context("Could not parse the range")?;
+
+    let mut filters_not_in_range: Vec<String> = vec![];
+    for (name, _) in &filters {
+        let index = column_to_index(name.to_owned());
+
+        if index < min || index > max {
+            filters_not_in_range.push(name.to_owned());
+        }
+    }
+
+    if !filters_not_in_range.is_empty() {
+        return Err(anyhow!(format!(
+            "Filter column(s) [{}] are not inside range {}",
+            filters_not_in_range.join(", "),
+            args_range
+        )));
+    }
 
     let filtered: Vec<Map<String, Value>> = data
         .into_iter()
