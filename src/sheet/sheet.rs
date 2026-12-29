@@ -1,4 +1,6 @@
-use anyhow::{Context, Result};
+use std::collections::HashMap;
+
+use anyhow::{anyhow, Context, Result};
 use google_sheets4 as sheets4;
 
 use hyper::client::HttpConnector;
@@ -58,9 +60,12 @@ impl Sheet {
             .with_context(|| "Could not fetch data")?;
 
         let range = response.range.unwrap_or_else(String::new);
+
+        let processed_data = process_sheet_data(&range, response.values)?;
+
         let sheet_model = SheetModel {
             range: range.clone(),
-            values: process_sheet_data(&range, response.values)?,
+            values: filter_sheet_data(processed_data, args.filter)?,
         };
 
         let serialized_sheet_model = serde_json::to_string(&sheet_model)
@@ -95,4 +100,65 @@ fn process_sheet_data(
     }
 
     Ok(values)
+}
+
+fn filter_sheet_data(
+    data: Vec<Map<String, Value>>,
+    filters: Vec<String>,
+) -> Result<Vec<Map<String, Value>>> {
+    if filters.is_empty() {
+        return Ok(data);
+    }
+
+    let filters = process_filter_data(filters)?;
+
+    let filtered: Vec<Map<String, Value>> = data
+        .into_iter()
+        .filter(|row| {
+            for (column, values) in &filters {
+                let Some(cell_value) = row.get(column) else {
+                    return false;
+                };
+
+                let matches = values.iter().any(|value| value == cell_value);
+
+                if !matches {
+                    return false;
+                }
+            }
+
+            true
+        })
+        .collect();
+
+    Ok(filtered)
+}
+
+fn process_filter_data(raw_filters: Vec<String>) -> Result<HashMap<String, Vec<String>>> {
+    let mut filters = HashMap::<String, Vec<String>>::new();
+
+    for raw_filter in raw_filters {
+        let (column, value) = match raw_filter.split_once("=") {
+            Some(pair) => pair,
+            None => return Err(anyhow!("Filters must look like A=value")),
+        };
+
+        let column = match valid_column(column) {
+            Some(column) => column,
+            None => return Err(anyhow!(format!("'{}' is not a valid column", column))),
+        };
+
+        filters.entry(column).or_default().push(value.to_string());
+    }
+
+    Ok(filters)
+}
+
+fn valid_column(col: &str) -> Option<String> {
+    let up = col.to_ascii_uppercase();
+    if up.is_empty() || up.chars().all(|c| c.is_ascii_alphabetic()) {
+        Some(up)
+    } else {
+        None
+    }
 }
