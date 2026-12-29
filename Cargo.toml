@@ -10,7 +10,7 @@ hyper = "0.14.24"
 hyper-rustls = { version = "0.23.2", features = ["http1", "http2"] }
 serde_derive = "1.0"
 serde = "^1.0"
-serde_json = "1.0.117"
+serde_json = { version = "1.0.117", features = ["preserve_order"] }
 regex = "1.10.5"
 clap = { version = "4.5.7", features = ["derive"] }
 
@@ -18,7 +18,7 @@ clap = { version = "4.5.7", features = ["derive"] }
 anyhow = "1.0.104"
 
 [profile.release]
-strip = true  # Automatically strip symbols from the binary.
+strip = true      # Automatically strip symbols from the binary.
 opt-level = "z"
 lto = true
 codegen-units = 1
