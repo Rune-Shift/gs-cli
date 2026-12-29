@@ -1,5 +1,5 @@
-use crate::sheet;
 use crate::sheet_model::SheetModel;
+use crate::{cli_args::gs_args::GetArgs, sheet::google_sheet};
 use anyhow::{Context, Result};
 use google_sheets4::Sheets;
 use hyper::client::HttpConnector;
@@ -7,13 +7,17 @@ use hyper_rustls::HttpsConnector;
 use serde_json::Value;
 use std::collections::HashMap;
 
-pub async fn fetch(
+pub async fn get(
     hub: &Sheets<HttpsConnector<HttpConnector>>,
     sheet_id: &str,
     sheet_name: &str,
+    args: GetArgs,
 ) -> Result<String> {
-    let response = sheet::fetch(hub, sheet_id, format!("{}!A:ZZZ", sheet_name).as_str()).await?;
+    let range = args.range.as_deref().unwrap_or("A:ZZZ");
+    let response =
+        google_sheet::fetch(hub, sheet_id, format!("{}!{}", sheet_name, range).as_str()).await?;
     let range = response.range.unwrap_or_else(String::new);
+    
     let sheet_model = SheetModel {
         range,
         values: process_sheet_data(response.values),
