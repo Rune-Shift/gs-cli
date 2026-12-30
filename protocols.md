@@ -171,7 +171,7 @@ gs post --data '["103","New PR"]' --data '["104","Other"]' # two rows
 - Writes behave like typing in the Sheets UI: Sheets parses numbers and dates.
   Side effect: post `"030"`, read back `"30"` — so a later `--filter A=030` won't match.
 - The whole batch is written in one API call.
-- On success, post prints a success message to stdout, e.g. `Data posted to sheet sdk_core`; exit 0.
+- On success, post prints a success message to stdout with the number of rows added, e.g. `1 row(s) posted to sheet sdk_core`; exit 0.
 
 ### `gs patch` — update one row
 
