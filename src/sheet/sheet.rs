@@ -81,13 +81,20 @@ impl Sheet {
 
         for arg_data in args.data {
             let row: Vec<Value> = serde_json::from_str::<Vec<String>>(&arg_data)
-                .context(format!("Invalid --data {}, format should be --data '[\"<data>\", \"<data>\"]'", arg_data,))?
+                .with_context(|| {
+                    format!(
+                        "Invalid --data {}, format should be --data '[\"<data>\", \"<data>\"]'",
+                        arg_data,
+                    )
+                })?
                 .into_iter()
                 .map(Value::String)
                 .collect();
 
             data.push(row);
         }
+
+        let data_length = data.len();
 
         let request = ValueRange {
             major_dimension: None,
@@ -106,7 +113,10 @@ impl Sheet {
             .await
             .with_context(|| "Could not populate data")?;
 
-        Ok(String::from(format!("Data posted to sheet {}", self.name)))
+        Ok(format!(
+            "{} row(s) posted to sheet {}",
+            data_length, self.name
+        ))
     }
 }
 

@@ -76,7 +76,7 @@ Two consequences, handled by gs for you:
 |---|---|
 | Exit codes | `0` = success, `1` = any error, `2` = bad command line (missing or unknown flag) |
 | Output streams | Data → stdout; errors and warnings → stderr |
-| Successful writes | `post`/`patch`/`delete` print nothing — the exit code is the confirmation |
+| Successful writes | `post` prints a success message; `patch`/`delete` print nothing — the exit code is the confirmation |
 | Connection flags | `--credential`, `--oauth-client`, `--sheet-id`, `--sheet-name` — flags only |
 | Config file / env vars | None. Everything arrives as a flag (§8) |
 | Auth method | `--credential` → service account; `--oauth-client` → OAuth2; both or neither → error |
@@ -171,6 +171,7 @@ gs post --data '["103","New PR"]' --data '["104","Other"]' # two rows
 - Writes behave like typing in the Sheets UI: Sheets parses numbers and dates.
   Side effect: post `"030"`, read back `"30"` — so a later `--filter A=030` won't match.
 - The whole batch is written in one API call.
+- On success, post prints a success message to stdout, e.g. `Data posted to sheet sdk_core`; exit 0.
 
 ### `gs patch` — update one row
 
