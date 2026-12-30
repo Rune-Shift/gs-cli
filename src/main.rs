@@ -42,12 +42,7 @@ async fn main() {
 
     let command_result: Result<String> = match args.command {
         Command::Get(args) => sheet.get(args).await,
-        Command::Post(args) => {
-            for data in args.data {
-                println!("{data}");
-            }
-            Ok(String::from(""))
-        }
+        Command::Post(args) => sheet.post(args).await,
         Command::Patch(args) => {
             println!(
                 "Filters: {:?}\nData: {:?}\nDry run:{}\nRange:{}",
