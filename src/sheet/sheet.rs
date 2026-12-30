@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::{anyhow, Context, Result};
-use google_sheets4 as sheets4;
+use google_sheets4::{self as sheets4, api::ValueRange};
 
 use hyper::client::HttpConnector;
 use hyper::Client;
@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use sheets4::{oauth2, oauth2::ServiceAccountAuthenticator, Sheets};
 
 use crate::{
-    cli_args::gs_args::GetArgs,
+    cli_args::gs_args::{GetArgs, PostArgs},
     sheet_model::SheetModel,
     utils::column_util::{column_range_to_index, column_to_index, index_to_column_name},
 };
@@ -74,6 +74,39 @@ impl Sheet {
             .with_context(|| "Could not serialize sheet data")?;
 
         Ok(serialized_sheet_model)
+    }
+
+    pub async fn post(self: &Self, args: PostArgs) -> Result<String> {
+        let mut data: Vec<Vec<Value>> = Vec::new();
+
+        for arg_data in args.data {
+            let row: Vec<Value> = serde_json::from_str::<Vec<String>>(&arg_data)
+                .context(format!("Invalid --data {}, format should be --data '[\"<data>\", \"<data>\"]'", arg_data,))?
+                .into_iter()
+                .map(Value::String)
+                .collect();
+
+            data.push(row);
+        }
+
+        let request = ValueRange {
+            major_dimension: None,
+            range: None,
+            values: Some(data),
+        };
+
+        let (_, _) = self
+            .client
+            .spreadsheets()
+            .values_append(request, &self.id, &self.name)
+            .value_input_option("USER_ENTERED")
+            .add_scope("https://www.googleapis.com/auth/spreadsheets")
+            .insert_data_option("INSERT_ROWS")
+            .doit()
+            .await
+            .with_context(|| "Could not populate data")?;
+
+        Ok(String::from(format!("Data posted to sheet {}", self.name)))
     }
 }
 
