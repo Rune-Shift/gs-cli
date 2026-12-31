@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use sheets4::{oauth2, oauth2::ServiceAccountAuthenticator, Sheets};
 
 use crate::{
-    cli_args::gs_args::{GetArgs, PatchArgs, PostArgs},
+    cli_args::gs_args::{DeleteArgs, GetArgs, PatchArgs, PostArgs},
     models::sheet_model::SheetModel,
     utils::column_util::{
         column_range_to_index, column_to_index, get_start_padding, index_to_column_name,
@@ -111,20 +111,6 @@ impl Sheet {
                 &args.filter.join(" ")
             )),
             1 => {
-                let position = sheet_model
-                    .values
-                    .keys()
-                    .next()
-                    .with_context(|| "Could not resolve the row position")?;
-
-                let ranges: Vec<ValueRange> = data
-                    .iter()
-                    .map(|(column, value)| ValueRange {
-                        major_dimension: None,
-                        range: Some(format!("{}!{}{}", self.name, column, position)),
-                        values: Some(vec![vec![Value::String(value.to_owned())]]),
-                    })
-                    .collect();
                 if args.dry_run {
                     let mut output = IndexMap::<String, Map<String, Value>>::new();
 
@@ -147,6 +133,20 @@ impl Sheet {
                     return serde_json::to_string(&output)
                         .with_context(|| "Could not serialize sheet data");
                 } else {
+                    let position = sheet_model
+                        .values
+                        .keys()
+                        .next()
+                        .with_context(|| "Could not resolve the row position")?;
+
+                    let ranges: Vec<ValueRange> = data
+                        .iter()
+                        .map(|(column, value)| ValueRange {
+                            major_dimension: None,
+                            range: Some(format!("{}!{}{}", self.name, column, position)),
+                            values: Some(vec![vec![Value::String(value.to_owned())]]),
+                        })
+                        .collect();
                     let batch_request = BatchUpdateValuesRequest {
                         data: Some(ranges),
                         include_values_in_response: None,
@@ -163,20 +163,40 @@ impl Sheet {
                         .doit()
                         .await
                         .with_context(|| "Could not update row")?;
-                }
 
-                let updated_columns: Vec<String> =
-                    data.into_iter().map(|(column, _)| column).collect();
-                Ok(format!(
-                    "Column(s) [{}] at row {} has been updated",
-                    updated_columns.join(", "),
-                    position
-                ))
+                    let updated_columns: Vec<String> =
+                        data.into_iter().map(|(column, _)| column).collect();
+                    Ok(format!(
+                        "Column(s) [{}] at row {} has been updated",
+                        updated_columns.join(", "),
+                        position
+                    ))
+                }
             }
             n => Err(anyhow!(
                 "Matched {} rows. Nothing written; narrow the selector with --filter or --range",
                 n
             )),
+        }
+    }
+
+    pub async fn delete(self: &Self, args: DeleteArgs) -> Result<String> {
+        let range = resolve_range(args.range);
+        let filters = process_filter_data(&args.filter)?;
+
+        guard_filters(&range, &filters)?;
+
+        let data = fetch_data(self, &range, &filters).await?.values;
+        let mut rows: Vec<String> = data.keys().map(|key| key.clone()).collect();
+        rows.sort_unstable_by(|a, b| b.cmp(a));
+
+        if args.dry_run {
+            let serialized =
+                serde_json::to_string(&data).with_context(|| "Could not serialize sheet data")?;
+
+            return Ok(format!("{} row(s) to delete:\n{}", data.len(), serialized));
+        } else {
+            Ok(String::new())
         }
     }
 }
