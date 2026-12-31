@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Context, Ok, Result};
 use google_sheets4::{
     self as sheets4,
     api::{BatchUpdateValuesRequest, ValueRange},
@@ -101,6 +101,8 @@ impl Sheet {
 
         guard_filters(&range, &filters)?;
 
+        let data = process_patch_args_data(args.data)?;
+
         let sheet_model = fetch_data(self, &range, &filters).await?;
 
         match sheet_model.values.len() {
@@ -115,26 +117,61 @@ impl Sheet {
                     .next()
                     .with_context(|| "Could not resolve the row position")?;
 
-                let ranges = process_patch_args_data(&self.name, position, args.data)?;
+                let ranges: Vec<ValueRange> = data
+                    .iter()
+                    .map(|(column, value)| ValueRange {
+                        major_dimension: None,
+                        range: Some(format!("{}!{}{}", self.name, column, position)),
+                        values: Some(vec![vec![Value::String(value.to_owned())]]),
+                    })
+                    .collect();
+                if args.dry_run {
+                    let mut output = IndexMap::<String, Map<String, Value>>::new();
 
-                let batch_request = BatchUpdateValuesRequest {
-                    data: Some(ranges),
-                    include_values_in_response: None,
-                    response_date_time_render_option: None,
-                    response_value_render_option: None,
-                    value_input_option: Some("USER_ENTERED".to_string()),
-                };
+                    let current_values = sheet_model
+                        .values
+                        .values()
+                        .next()
+                        .with_context(|| anyhow!("Could not extract current values"))?
+                        .clone();
 
-                let (_, _) = self
-                    .client
-                    .spreadsheets()
-                    .values_batch_update(batch_request, &self.id)
-                    .add_scope("https://www.googleapis.com/auth/spreadsheets")
-                    .doit()
-                    .await
-                    .with_context(|| "Could not update row")?;
+                    let mut updated_values = current_values.clone();
 
-                Ok(String::from(""))
+                    for (column, value) in &data {
+                        updated_values.insert(column.clone(), Value::String(value.clone()));
+                    }
+
+                    output.insert(String::from("current"), current_values);
+                    output.insert(String::from("updated"), updated_values);
+
+                    return serde_json::to_string(&output)
+                        .with_context(|| "Could not serialize sheet data");
+                } else {
+                    let batch_request = BatchUpdateValuesRequest {
+                        data: Some(ranges),
+                        include_values_in_response: None,
+                        response_date_time_render_option: None,
+                        response_value_render_option: None,
+                        value_input_option: Some("USER_ENTERED".to_string()),
+                    };
+
+                    let (_, _) = self
+                        .client
+                        .spreadsheets()
+                        .values_batch_update(batch_request, &self.id)
+                        .add_scope("https://www.googleapis.com/auth/spreadsheets")
+                        .doit()
+                        .await
+                        .with_context(|| "Could not update row")?;
+                }
+
+                let updated_columns: Vec<String> =
+                    data.into_iter().map(|(column, _)| column).collect();
+                Ok(format!(
+                    "Column(s) [{}] at row {} has been updated",
+                    updated_columns.join(", "),
+                    position
+                ))
             }
             n => Err(anyhow!(
                 "Matched {} rows. Nothing written; narrow the selector with --filter or --range",
@@ -294,12 +331,8 @@ fn process_post_args_data(args_data: Vec<String>) -> Result<Vec<Vec<Value>>> {
 /// Process data passed through --data flags
 ///
 /// Used by [patch]
-fn process_patch_args_data(
-    sheet_name: &str,
-    position: &str,
-    args_data: Vec<String>,
-) -> Result<Vec<ValueRange>> {
-    let mut values: Vec<ValueRange> = vec![];
+fn process_patch_args_data(args_data: Vec<String>) -> Result<Vec<(String, String)>> {
+    let mut values: Vec<(String, String)> = vec![];
 
     for args_data in args_data {
         let (column, value) = args_data
@@ -309,19 +342,11 @@ fn process_patch_args_data(
         let column =
             valid_column(column).ok_or_else(|| anyhow!("{} is not a valid column", column))?;
 
-        let range = format!("{}!{}{}", sheet_name, column, position);
-        if values
-            .iter()
-            .any(|existing| existing.range.as_deref() == Some(&range))
-        {
+        if values.iter().any(|existing| existing.0 == column) {
             return Err(anyhow!("Duplicate column '{}' in --data", column));
         }
 
-        values.push(ValueRange {
-            major_dimension: None,
-            range: Some(range),
-            values: Some(vec![vec![Value::String(value.to_string())]]),
-        });
+        values.push((column, String::from(value)));
     }
 
     Ok(values)
