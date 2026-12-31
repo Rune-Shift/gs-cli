@@ -29,28 +29,28 @@ Four commands: `get`, `post`, `patch`, `delete`.
 
 ## 3. Output format
 
-`gs get` prints JSON: the `range` the API returned (with the tab name), and a `values` list — one object per row, column letter → that row's value in that column.
+`gs get` prints JSON: the `range` the API returned (with the tab name), and a `values` object — one entry per row, keyed by the row's absolute number in the sheet (1-based, as a string), each entry mapping column letter → that row's value in that column.
 
 ```json
 {
   "range": "Sheet1!A1:C3",
-  "values": [
-    {"A": "a1", "B": "b1", "C": "c1"},
-    {"A": "a2", "B": "", "C": "c2"},
-    {"A": "a3", "B": "b3", "C": "c3"}
-  ]
+  "values": {
+    "1": {"A": "a1", "B": "b1", "C": "c1"},
+    "2": {"A": "a2", "B": "", "C": "c2"},
+    "3": {"A": "a3", "B": "b3", "C": "c3"}
+  }
 }
 ```
 
-1. One object per row inside `values`; rows in sheet order.
+1. One entry per row inside `values`, keyed by its absolute row number; entries in ascending order.
 2. Keys are column letters. Every row carries the same key set — no row is missing a key.
 3. Empty cell = `""`.
 4. Only used columns are printed. A fully empty column between used ones is kept, in place — every row carries that key with `""`.
 5. Keys match the range you asked for: `--range I:J` → keys `I`, `J`.
 6. Within a row, keys appear in sheet order — numeric, not alphabetical (§2): `Z` before `AA`.
-7. Empty sheet or no results → `values` is `[]`.
+7. Empty sheet or no results → `values` is `{}`.
 8. All values are strings.
-9. With `--filter`, only the matching rows are printed inside `values`, in sheet order.
+9. With `--filter`, only the matching rows are printed — each under its original row number.
 
 ---
 
@@ -76,7 +76,7 @@ Two consequences, handled by gs for you:
 |---|---|
 | Exit codes | `0` = success, `1` = any error, `2` = bad command line (missing or unknown flag) |
 | Output streams | Data → stdout; errors and warnings → stderr |
-| Successful writes | `post` prints a success message; `patch`/`delete` print nothing — the exit code is the confirmation |
+| Successful writes | `post` and `patch` print a success message; `delete` prints nothing — the exit code is the confirmation |
 | Connection flags | `--credential`, `--oauth-client`, `--sheet-id`, `--sheet-name` — flags only |
 | Config file / env vars | None. Everything arrives as a flag (§8) |
 | Auth method | `--credential` → service account; `--oauth-client` → OAuth2; both or neither → error |
@@ -106,7 +106,7 @@ Two consequences, handled by gs for you:
 - `COL` must be valid column letters (§2). If not: error, exit 1.
 - Split on the **first `=`** only: `--filter A=x=y` filters for the value `x=y`.
 - `--filter` columns must be inside `--range`: `--filter C=xyz --range A:B` is an error
-  ("column C is outside range A:B").
+  ("Filter column(s) [C] are not inside range A:B").
 - Matching is exact string comparison, case-sensitive, against formatted values.
   A cell showing `"$30.00"` does not match `--filter B=30`.
 - `--filter A=` (empty value) matches empty cells. `""` is just another value — no special
@@ -125,7 +125,7 @@ gs get --filter C=x --filter C=y                     # C=x OR C=y
 
 ### Behavior
 
-- No matches → `values` is `[]`, exit `0`.
+- No matches → `values` is `{}`, exit `0`.
 
 ### Examples
 
@@ -182,7 +182,7 @@ A patch finds **one** row and changes it.
 ```bash
 gs patch --filter A=a1 --data B=New                 # the row where A=a1 gets B=New
 gs patch --filter A=a1 --data B=New --data C=done      # that row gets B=New and C=done
-gs patch --dry-run --filter A=a1 --data B=New        # shows the row, writes nothing
+gs patch --dry-run --filter A=a1 --data B=New        # previews the change, writes nothing
 ```
 
 **Finding the row** — `--filter`, with the same rules as `get`.
@@ -193,9 +193,9 @@ It searches the whole sheet, or only the `--range` part if you give one
 
 | Matches | What happens |
 |---|---|
-| 0 | error ("no match"), exit 1 |
+| 0 | error ("No match found for filter …"), exit 1 |
 | 1 | the update is applied, exit 0 |
-| 2 or more | error ("matched N rows — nothing written"), exit 1 |
+| 2 or more | error ("Matched N rows. Nothing written; narrow the selector with --filter or --range"), exit 1 |
 
 Why: rows are identified by their content, not by their row number. Row numbers shift
 when rows are inserted or deleted, and a patch aimed at a shifted row would silently
@@ -211,13 +211,23 @@ If two rows match, run `gs get --filter A=a1` to see both — get is not limited
 - No `--data` → error — a patch with nothing to change does nothing.
 - No `--filter` → error — you cannot patch the whole sheet.
 
-Writes use the same mode as post (typed-in-UI parsing, same side effects),
-in one API call.
+Writes use the same mode as post (typed-in-UI parsing, same side effects):
+one single-cell write per named column, in one batched API call.
+On success, patch prints e.g. `Column(s) [B, C] at row 14 has been updated`; exit 0.
 
-**Preview** — `--dry-run` prints the row that would be updated and writes nothing.
-The output is the same `get` gives for the same selector — you already know your own
-`--data` values; what you need to see is which row gets picked. Same parsing, same
-errors; the exactly-one-row rule still applies. Exit 0, JSON on stdout.
+**Preview** — `--dry-run` prints the matched row twice: as it is now (`current`) and
+with the `--data` values applied (`updated`), and writes nothing:
+
+```json
+{
+  "current": {"A": "a1", "B": "old"},
+  "updated": {"A": "a1", "B": "New"}
+}
+```
+
+Same parsing, same errors — a malformed `--data` fails here too; the exactly-one-row
+rule still applies. Exit 0, JSON on stdout. The `updated` values are shown exactly as
+provided — the typed-in-UI parsing (numbers, dates) is not simulated in the preview.
 
 ### `gs delete` — remove rows
 
@@ -284,7 +294,8 @@ Two methods, two flags. The flag you pass decides the method:
 - Column-letter conversion is its own small module with unit tests
   (bijective base-26: `Z→26`, `AA→27`, `ZZ→702`, `AAA→703`).
 - When reading, take the range origin from the **response's** `range`, not the request
-  (fall back to the request if the response has none).
+  (fall back to row 1 if the response has none). Output rows are keyed by absolute
+  sheet position — origin plus the row's offset within the returned block.
 - One `values.get` per read — no pagination needed for real-world sheet sizes.
 - API parameters: `valueInputOption=USER_ENTERED` for post/patch writes;
   `insertDataOption=INSERT_ROWS` for the append; one `values.append` call per post;
