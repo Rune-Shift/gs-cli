@@ -6,14 +6,19 @@ use google_sheets4::{self as sheets4, api::ValueRange};
 use hyper::client::HttpConnector;
 use hyper::Client;
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use indexmap::IndexMap;
 use serde_json::{Map, Value};
 use sheets4::{oauth2, oauth2::ServiceAccountAuthenticator, Sheets};
 
 use crate::{
-    cli_args::gs_args::{GetArgs, PostArgs},
-    sheet_model::SheetModel,
-    utils::column_util::{column_range_to_index, column_to_index, index_to_column_name},
+    cli_args::gs_args::{GetArgs, PatchArgs, PostArgs},
+    models::sheet_model::SheetModel,
+    utils::column_util::{
+        column_range_to_index, column_to_index, get_start_padding, index_to_column_name,
+    },
 };
+
+type SheetData = IndexMap<String, Map<String, Value>>;
 
 pub struct Sheet {
     pub id: String,
@@ -47,28 +52,12 @@ impl Sheet {
     }
 
     pub async fn get(self: &Self, args: GetArgs) -> Result<String> {
-        let range = args.range.as_deref().unwrap_or("A:ZZZ");
-        let filters = process_filter_data(args.filter)?;
+        let range = resolve_range(args.range);
+        let filters = process_filter_data(&args.filter)?;
 
-        guard_filters(range, &filters)?;
+        guard_filters(&range, &filters)?;
 
-        let (_, response) = self
-            .client
-            .spreadsheets()
-            .values_get(&self.id, &format!("{}!{}", self.name, range))
-            .add_scope("https://www.googleapis.com/auth/spreadsheets")
-            .doit()
-            .await
-            .with_context(|| "Could not fetch data")?;
-
-        let response_range = response.range.unwrap_or_else(String::new);
-
-        let processed_data = process_sheet_data(&response_range, response.values)?;
-
-        let sheet_model = SheetModel {
-            range: response_range.clone(),
-            values: filter_sheet_data(processed_data, filters),
-        };
+        let sheet_model = fetch_data(self, &range, &filters).await?;
 
         let serialized_sheet_model = serde_json::to_string(&sheet_model)
             .with_context(|| "Could not serialize sheet data")?;
@@ -77,23 +66,7 @@ impl Sheet {
     }
 
     pub async fn post(self: &Self, args: PostArgs) -> Result<String> {
-        let mut data: Vec<Vec<Value>> = Vec::new();
-
-        for arg_data in args.data {
-            let row: Vec<Value> = serde_json::from_str::<Vec<String>>(&arg_data)
-                .with_context(|| {
-                    format!(
-                        "Invalid --data {}, format should be --data '[\"<data>\", \"<data>\"]'",
-                        arg_data,
-                    )
-                })?
-                .into_iter()
-                .map(Value::String)
-                .collect();
-
-            data.push(row);
-        }
-
+        let data = process_args_data(args.data)?;
         let data_length = data.len();
 
         let request = ValueRange {
@@ -118,29 +91,58 @@ impl Sheet {
             data_length, self.name
         ))
     }
+
+    pub async fn patch(self: &Self, args: PatchArgs) -> Result<String> {
+        let range = resolve_range(args.range);
+        let filters = process_filter_data(&args.filter)?;
+
+        guard_filters(&range, &filters)?;
+
+        let sheet_model = fetch_data(self, &range, &filters).await?;
+
+        return match sheet_model.values.len() {
+            0 => Err(anyhow!(
+                "No match found for filter {}",
+                &args.filter.join(" ")
+            )),
+            1 => {
+                println!("{:?}", sheet_model.values);
+
+                Ok(String::from(""))
+            }
+            n => Err(anyhow!(
+                "Matched {} rows. Nothing written; narrow the selector with --filter or --range",
+                n
+            )),
+        };
+    }
 }
 
-fn process_sheet_data(
-    range: &str,
-    raw_values: Option<Vec<Vec<Value>>>,
-) -> Result<Vec<Map<String, Value>>> {
-    let mut values: Vec<Map<String, Value>> = vec![];
+/// Transforms the api return data
+///
+/// into a more manageable, readable data structure
+fn process_sheet_data(range: &str, raw_values: Option<Vec<Vec<Value>>>) -> Result<SheetData> {
+    let mut values: IndexMap<String, Map<String, Value>> = IndexMap::new();
 
     match raw_values {
         None => { /*no-op*/ }
         Some(raw_values) => {
             let max_length = raw_values.iter().map(|row| row.len()).max().unwrap_or(0);
-            let (index_padding, _) =
+            let (column_padding, _) =
                 column_range_to_index(range).context("Could not parse the range")?;
 
-            for rows in raw_values {
+            let row_padding = get_start_padding(range).unwrap_or(1);
+
+            for (index, rows) in raw_values.iter().enumerate() {
                 let mut map = Map::<String, Value>::new();
+                let absolute_position = (index as u32) + row_padding;
                 for i in 0..max_length {
                     let cell_value = rows.get(i).and_then(|v| v.as_str()).unwrap_or("");
-                    let column_name = index_to_column_name((i as u32) + index_padding);
+                    let column_name = index_to_column_name((i as u32) + column_padding);
                     map.insert(column_name, Value::String(cell_value.to_string()));
                 }
-                values.push(map);
+
+                values.insert(String::from(absolute_position.to_string()), map);
             }
         }
     }
@@ -148,18 +150,14 @@ fn process_sheet_data(
     Ok(values)
 }
 
-fn filter_sheet_data(
-    data: Vec<Map<String, Value>>,
-    filters: HashMap<String, Vec<String>>,
-) -> Vec<Map<String, Value>> {
-    if filters.is_empty() {
-        return data;
-    }
-
-    let filtered: Vec<Map<String, Value>> = data
+/// Applies [filters] to [SheetData]
+///
+/// Triggered by passing --filter args
+fn filter_data(data: SheetData, filters: &HashMap<String, Vec<String>>) -> SheetData {
+    let filtered: SheetData = data
         .into_iter()
-        .filter(|row| {
-            for (column, values) in &filters {
+        .filter(|(_, row)| {
+            for (column, values) in filters {
                 let Some(cell_value) = row.get(column) else {
                     return false;
                 };
@@ -178,7 +176,8 @@ fn filter_sheet_data(
     filtered
 }
 
-fn process_filter_data(raw_filters: Vec<String>) -> Result<HashMap<String, Vec<String>>> {
+/// Processes the filters passed through args
+fn process_filter_data(raw_filters: &Vec<String>) -> Result<HashMap<String, Vec<String>>> {
     let mut filters = HashMap::<String, Vec<String>>::new();
 
     for raw_filter in raw_filters {
@@ -198,6 +197,7 @@ fn process_filter_data(raw_filters: Vec<String>) -> Result<HashMap<String, Vec<S
     Ok(filters)
 }
 
+/// Checks if the passed column name is a valid name
 fn valid_column(col: &str) -> Option<String> {
     let up = col.to_ascii_uppercase();
     if up.is_empty() || up.chars().all(|c| c.is_ascii_alphabetic()) {
@@ -207,6 +207,10 @@ fn valid_column(col: &str) -> Option<String> {
     }
 }
 
+/// Checks whether the filters passed through args
+/// are in range of the resolved range.
+///
+/// If not, error is returned
 fn guard_filters(args_range: &str, filters: &HashMap<String, Vec<String>>) -> Result<()> {
     let (min, max) = column_range_to_index(&format!("name!{}", args_range))
         .context("Could not parse the range")?;
@@ -229,4 +233,60 @@ fn guard_filters(args_range: &str, filters: &HashMap<String, Vec<String>>) -> Re
     }
 
     Ok(())
+}
+
+/// Returns either the range passed through args
+/// or a default one [A:ZZZ]
+fn resolve_range(range: Option<String>) -> String {
+    return range.as_deref().unwrap_or("A:ZZZ").to_string();
+}
+
+/// Process data passed through --data flags
+///
+/// Used by [post]
+fn process_args_data(args_data: Vec<String>) -> Result<Vec<Vec<Value>>> {
+    let mut data: Vec<Vec<Value>> = Vec::new();
+
+    for arg_data in args_data {
+        let row: Vec<Value> = serde_json::from_str::<Vec<String>>(&arg_data)
+            .with_context(|| {
+                format!(
+                    "Invalid --data {}, format should be --data '[\"<data>\", \"<data>\"]'",
+                    arg_data,
+                )
+            })?
+            .into_iter()
+            .map(Value::String)
+            .collect();
+
+        data.push(row);
+    }
+
+    Ok(data)
+}
+
+/// Fetch data from google sheet
+///
+/// Will apply the filters if not empty
+async fn fetch_data(
+    sheet: &Sheet,
+    range: &str,
+    filters: &HashMap<String, Vec<String>>,
+) -> Result<SheetModel> {
+    let (_, response) = sheet
+        .client
+        .spreadsheets()
+        .values_get(&sheet.id, &format!("{}!{}", sheet.name, range))
+        .add_scope("https://www.googleapis.com/auth/spreadsheets")
+        .doit()
+        .await
+        .with_context(|| "Could not fetch data")?;
+
+    let response_range = response.range.unwrap_or_else(String::new);
+    let data = process_sheet_data(&response_range, response.values)?;
+
+    Ok(SheetModel {
+        values: filter_data(data, filters),
+        range: response_range,
+    })
 }
