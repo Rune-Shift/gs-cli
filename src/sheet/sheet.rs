@@ -1,9 +1,12 @@
-use std::collections::HashMap;
+use std::{any::type_name_of_val, collections::HashMap};
 
 use anyhow::{anyhow, Context, Ok, Result};
 use google_sheets4::{
     self as sheets4,
-    api::{BatchUpdateValuesRequest, ValueRange},
+    api::{
+        BatchUpdateSpreadsheetRequest, BatchUpdateValuesRequest, DeleteDimensionRequest,
+        DimensionRange, Request, ValueRange,
+    },
 };
 
 use hyper::client::HttpConnector;
@@ -187,8 +190,10 @@ impl Sheet {
         guard_filters(&range, &filters)?;
 
         let data = fetch_data(self, &range, &filters).await?.values;
-        let mut rows: Vec<String> = data.keys().map(|key| key.clone()).collect();
-        rows.sort_unstable_by(|a, b| b.cmp(a));
+
+        if data.is_empty() {
+            return Ok(String::from("Nothing to delete"));
+        }
 
         if args.dry_run {
             let serialized =
@@ -196,7 +201,77 @@ impl Sheet {
 
             return Ok(format!("{} row(s) to delete:\n{}", data.len(), serialized));
         } else {
-            Ok(String::new())
+            let mut rows: Vec<i32> = data
+                .keys()
+                .map(|key| {
+                    key.clone().parse().with_context(|| {
+                        format!("Expected number, got {}:{}", type_name_of_val(&key), key)
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            rows.sort_unstable_by(|a, b| b.cmp(a));
+
+            let (_, spreadsheet) = self
+                .client
+                .spreadsheets()
+                .get(&self.id)
+                .add_scope("https://www.googleapis.com/auth/spreadsheets")
+                .doit()
+                .await
+                .with_context(|| "Could not fetch spreadsheet metadata")?;
+
+            let sheet_id = spreadsheet
+                .sheets
+                .unwrap_or_default()
+                .into_iter()
+                .find_map(|sheet| {
+                    let props = sheet.properties?;
+                    if props.title.as_deref() == Some(self.name.as_str()) {
+                        props.sheet_id
+                    } else {
+                        None
+                    }
+                })
+                .with_context(|| format!("Sheet {} was not found in the spreadsheet", self.name))?;
+
+            let requests: Vec<Request> = rows
+                .iter()
+                .map(|row| Request {
+                    delete_dimension: Some(DeleteDimensionRequest {
+                        range: Some(DimensionRange {
+                            dimension: Some("ROWS".to_string()),
+                            sheet_id: Some(sheet_id),
+                            start_index: Some(row - 1),
+                            end_index: Some(*row),
+                        }),
+                    }),
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>();
+
+            self.client
+                .spreadsheets()
+                .batch_update(
+                    BatchUpdateSpreadsheetRequest {
+                        requests: Some(requests),
+                        ..Default::default()
+                    },
+                    &self.id,
+                )
+                .add_scope("https://www.googleapis.com/auth/spreadsheets")
+                .doit()
+                .await
+                .with_context(|| "Could not delete row(s)")?;
+
+            rows.sort_unstable_by(|a, b| a.cmp(b));
+            Ok(format!(
+                "{} row(s) [{}] deleted",
+                rows.len(),
+                rows.iter()
+                    .map(i32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
         }
     }
 }
