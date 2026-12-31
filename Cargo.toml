@@ -13,7 +13,7 @@ serde = "^1.0"
 serde_json = { version = "1.0.117", features = ["preserve_order"] }
 regex = "1.10.5"
 clap = { version = "4.5.7", features = ["derive"] }
-
+indexmap = { version = "2.15.0", features = ["serde"] }
 # Error Handling
 anyhow = "1.0.104"
 
