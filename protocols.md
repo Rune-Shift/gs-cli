@@ -76,7 +76,7 @@ Two consequences, handled by gs for you:
 |---|---|
 | Exit codes | `0` = success, `1` = any error, `2` = bad command line (missing or unknown flag) |
 | Output streams | Data → stdout; errors and warnings → stderr |
-| Successful writes | `post` and `patch` print a success message; `delete` prints nothing — the exit code is the confirmation |
+| Successful writes | `post`, `patch` and `delete` all print a success message |
 | Connection flags | `--credential`, `--oauth-client`, `--sheet-id`, `--sheet-name` — flags only |
 | Config file / env vars | None. Everything arrives as a flag (§8) |
 | Auth method | `--credential` → service account; `--oauth-client` → OAuth2; both or neither → error |
@@ -243,12 +243,12 @@ gs delete --dry-run --filter B=done       # shows the rows, deletes nothing
   give one (`--filter` columns must be inside the range).
 - Every matching row is deleted. Unlike patch, there is no "exactly one" rule — delete
   is for bulk work. Use `--dry-run` to check the scope first.
-- `--dry-run` prints the rows that would be deleted and deletes nothing — the same
-  output `get` gives for the same selector. Same parsing, same errors. Exit 0,
-  JSON on stdout.
+- `--dry-run` prints the rows that would be deleted and deletes nothing: a header line
+  `N row(s) to delete:` followed by the matched rows as JSON (values only, no range
+  wrapper). Same parsing, same errors. Exit 0, output on stdout.
 - No `--filter` → error.
-- No matches → exit `0`, nothing deleted, no output. Nothing was destroyed, so this is
-  safe; scripts can run delete repeatedly without failing.
+- No matches → exit `0`, nothing deleted, prints `Nothing to delete`. Nothing was
+  destroyed, so this is safe; scripts can run delete repeatedly without failing.
 - Rows are really deleted, not just cleared: rows below shift up. That's fine, because
   rows are identified by content, not position. Scattered rows are removed bottom-up in
   one batch call, so row numbers never shift mid-operation.
