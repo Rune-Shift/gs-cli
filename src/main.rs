@@ -1,7 +1,7 @@
 mod cli_args;
 mod print;
 mod sheet;
-mod sheet_model;
+mod models;
 mod utils;
 
 use crate::cli_args::gs_args::{Command, GSArgs};
@@ -43,16 +43,7 @@ async fn main() {
     let command_result: Result<String> = match args.command {
         Command::Get(args) => sheet.get(args).await,
         Command::Post(args) => sheet.post(args).await,
-        Command::Patch(args) => {
-            println!(
-                "Filters: {:?}\nData: {:?}\nDry run:{}\nRange:{}",
-                args.filter,
-                args.data,
-                args.dry_run,
-                args.range.as_deref().unwrap_or("")
-            );
-            Ok(String::from(""))
-        }
+        Command::Patch(args) => sheet.patch(args).await,
         Command::Delete(args) => {
             println!(
                 "Filters: {:?}\nRange: {}\nDry run:{}",
