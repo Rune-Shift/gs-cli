@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
 use anyhow::{anyhow, Context, Result};
-use google_sheets4::{self as sheets4, api::ValueRange};
+use google_sheets4::{
+    self as sheets4,
+    api::{BatchUpdateValuesRequest, ValueRange},
+};
 
 use hyper::client::HttpConnector;
 use hyper::Client;
@@ -66,7 +69,7 @@ impl Sheet {
     }
 
     pub async fn post(self: &Self, args: PostArgs) -> Result<String> {
-        let data = process_args_data(args.data)?;
+        let data = process_post_args_data(args.data)?;
         let data_length = data.len();
 
         let request = ValueRange {
@@ -100,13 +103,36 @@ impl Sheet {
 
         let sheet_model = fetch_data(self, &range, &filters).await?;
 
-        return match sheet_model.values.len() {
+        match sheet_model.values.len() {
             0 => Err(anyhow!(
                 "No match found for filter {}",
                 &args.filter.join(" ")
             )),
             1 => {
-                println!("{:?}", sheet_model.values);
+                let position = sheet_model
+                    .values
+                    .keys()
+                    .next()
+                    .with_context(|| "Could not resolve the row position")?;
+
+                let ranges = process_patch_args_data(&self.name, position, args.data)?;
+
+                let batch_request = BatchUpdateValuesRequest {
+                    data: Some(ranges),
+                    include_values_in_response: None,
+                    response_date_time_render_option: None,
+                    response_value_render_option: None,
+                    value_input_option: Some("USER_ENTERED".to_string()),
+                };
+
+                let (_, _) = self
+                    .client
+                    .spreadsheets()
+                    .values_batch_update(batch_request, &self.id)
+                    .add_scope("https://www.googleapis.com/auth/spreadsheets")
+                    .doit()
+                    .await
+                    .with_context(|| "Could not update row")?;
 
                 Ok(String::from(""))
             }
@@ -114,11 +140,11 @@ impl Sheet {
                 "Matched {} rows. Nothing written; narrow the selector with --filter or --range",
                 n
             )),
-        };
+        }
     }
 }
 
-/// Transforms the api return data
+/// Transforms the api returned data
 ///
 /// into a more manageable, readable data structure
 fn process_sheet_data(range: &str, raw_values: Option<Vec<Vec<Value>>>) -> Result<SheetData> {
@@ -244,7 +270,7 @@ fn resolve_range(range: Option<String>) -> String {
 /// Process data passed through --data flags
 ///
 /// Used by [post]
-fn process_args_data(args_data: Vec<String>) -> Result<Vec<Vec<Value>>> {
+fn process_post_args_data(args_data: Vec<String>) -> Result<Vec<Vec<Value>>> {
     let mut data: Vec<Vec<Value>> = Vec::new();
 
     for arg_data in args_data {
@@ -263,6 +289,42 @@ fn process_args_data(args_data: Vec<String>) -> Result<Vec<Vec<Value>>> {
     }
 
     Ok(data)
+}
+
+/// Process data passed through --data flags
+///
+/// Used by [patch]
+fn process_patch_args_data(
+    sheet_name: &str,
+    position: &str,
+    args_data: Vec<String>,
+) -> Result<Vec<ValueRange>> {
+    let mut values: Vec<ValueRange> = vec![];
+
+    for args_data in args_data {
+        let (column, value) = args_data
+            .split_once("=")
+            .ok_or_else(|| anyhow!("Data must be in the format A=value, got {}", args_data))?;
+
+        let column =
+            valid_column(column).ok_or_else(|| anyhow!("{} is not a valid column", column))?;
+
+        let range = format!("{}!{}{}", sheet_name, column, position);
+        if values
+            .iter()
+            .any(|existing| existing.range.as_deref() == Some(&range))
+        {
+            return Err(anyhow!("Duplicate column '{}' in --data", column));
+        }
+
+        values.push(ValueRange {
+            major_dimension: None,
+            range: Some(range),
+            values: Some(vec![vec![Value::String(value.to_string())]]),
+        });
+    }
+
+    Ok(values)
 }
 
 /// Fetch data from google sheet
