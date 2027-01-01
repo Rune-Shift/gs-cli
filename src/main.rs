@@ -14,17 +14,14 @@ use clap::Parser;
 async fn main() {
     let args = GSArgs::parse();
 
-    let credentials = args.service_account.as_deref().unwrap_or("");
+    let service_account = args.service_account.as_deref().unwrap_or("");
     let oauth_client = args.oauth_client.as_deref().unwrap_or("");
 
-    if credentials.is_empty() && oauth_client.is_empty() {
-        fprint(
-            "Pass either service account credential or the oauth client information",
-            2,
-        );
+    if service_account.is_empty() && oauth_client.is_empty() {
+        fprint("Pass either --service-account or --oauth-client", 2);
     }
 
-    if !credentials.is_empty() && !oauth_client.is_empty() {
+    if !service_account.is_empty() && !oauth_client.is_empty() {
         fprint("Only 1 auth flow is supported at a time", 2);
     }
 
@@ -39,7 +36,7 @@ async fn main() {
         fprint("Sheet name is missing", 2);
     }
 
-    let sheet = match Sheet::with_service_account(sheet_id, sheet_name, credentials).await {
+    let sheet = match Sheet::with_service_account(sheet_id, sheet_name, service_account).await {
         Ok(val) => val,
         Err(error) => fprint(&error.to_string(), 1),
     };

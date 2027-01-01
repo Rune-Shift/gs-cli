@@ -33,8 +33,8 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    pub async fn with_service_account(id: &str, name: &str, credential: &str) -> Result<Sheet> {
-        let credentials = oauth2::read_service_account_key(credential)
+    pub async fn with_service_account(id: &str, name: &str, path: &str) -> Result<Sheet> {
+        let credentials = oauth2::read_service_account_key(path)
             .await
             .with_context(|| "Cannot read credentials, an error occurred")?;
 
