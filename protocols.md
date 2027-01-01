@@ -213,7 +213,7 @@ If two rows match, run `gs get --filter A=a1` to see both — get is not limited
 
 Writes use the same mode as post (typed-in-UI parsing, same side effects):
 one single-cell write per named column, in one batched API call.
-On success, patch prints e.g. `Column(s) [B, C] at row 14 has been updated`; exit 0.
+On success, patch prints e.g. `Column(s) [B, C] at row 14 have been updated`; exit 0.
 
 **Preview** — `--dry-run` prints the matched row twice: as it is now (`current`) and
 with the `--data` values applied (`updated`), and writes nothing:
