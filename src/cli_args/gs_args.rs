@@ -6,7 +6,7 @@ pub struct GSArgs {
     pub command: Command,
 
     #[arg(long, global = true)]
-    pub credential: Option<String>,
+    pub service_account: Option<String>,
 
     #[arg(long, global = true)]
     pub oauth_client: Option<String>,
