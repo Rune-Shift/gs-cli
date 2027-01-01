@@ -77,9 +77,9 @@ Two consequences, handled by gs for you:
 | Exit codes | `0` = success, `1` = any error, `2` = bad command line (missing or unknown flag) |
 | Output streams | Data → stdout; errors and warnings → stderr |
 | Successful writes | `post`, `patch` and `delete` all print a success message |
-| Connection flags | `--credential`, `--oauth-client`, `--sheet-id`, `--sheet-name` — flags only |
+| Connection flags | `--service-account`, `--oauth-client`, `--sheet-id`, `--sheet-name` — flags only |
 | Config file / env vars | None. Everything arrives as a flag (§8) |
-| Auth method | `--credential` → service account; `--oauth-client` → OAuth2; both or neither → error |
+| Auth method | `--service-account` → service account; `--oauth-client` → OAuth2; both or neither → error |
 
 ---
 
@@ -261,9 +261,9 @@ Two methods, two flags. The flag you pass decides the method:
 
 | Flag | Method |
 |---|---|
-| `--credential <path>` | Service account — a Google JSON key, no browser needed |
+| `--service-account <path>` | Service account — a Google JSON key, no browser needed |
 | `--oauth-client <path>` | OAuth2 — your Google account; one browser approval, then silent |
-| both, or neither | error, exit 1 |
+| both, or neither | error, exit 2 |
 
 ### OAuth2
 

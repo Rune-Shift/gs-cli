@@ -46,7 +46,7 @@ the `info[0]` panic, ragged-row indexing, `HashMap` key ordering.
 
 ## CLI shape (`args.rs`)
 
-Globals: `--credential`, `--oauth-client`, `--sheet-id`, `--sheet-name` (plain
+Globals: `--service-account`, `--oauth-client`, `--sheet-id`, `--sheet-name` (plain
 strings; presence and the auth pair are checked in `main.rs`, not clap — clap can't
 express "exactly one of two").
 
@@ -57,20 +57,20 @@ express "exactly one of two").
 | `patch` | `--f` (at least one), `--range`, `--d` (repeatable, at least one), `--dry-run` |
 | `delete` | `--f` (at least one), `--range`, `--dry-run` |
 
-Parse with `try_parse()`: clap's own usage errors exit 2, the spec says 1 = any
-error — so print the clap error to stderr and exit 1.
+Parse with `parse()`: clap's own usage errors (missing/unknown flags) exit 2,
+matching the spec (§5: `2` = bad command line).
 
 ---
 
 ## Flow (`main.rs`)
 
 1. Parse args.
-2. Gates, in order: exactly one of `--credential` / `--oauth-client`; `--sheet-id`
-   and `--sheet-name` present. Any failure → stderr, exit 1.
+2. Gates, in order: exactly one of `--service-account` / `--oauth-client`; `--sheet-id`
+   and `--sheet-name` present. Any failure → stderr, exit 2.
 3. Build the hub (`auth.rs`).
 4. Dispatch to `commands.rs`.
-5. Every error → stderr, exit 1. Success: writes print nothing; `get` and `--dry-run`
-   print JSON to stdout.
+5. Every error → stderr, exit 1. Success: `post`, `patch` and `delete` print a success
+   message; `get` and `--dry-run` print JSON to stdout.
 
 No config file, no env vars — every value arrives as a flag (spec §8).
 
@@ -81,7 +81,7 @@ No config file, no env vars — every value arrives as a flag (spec §8).
 Both methods produce the same hub type — `Sheets<HttpsConnector<HttpConnector>>` —
 so command code never knows which auth was used.
 
-- **Service account** (`--credential`): the existing path in `sheet.rs`
+- **Service account** (`--service-account`): the existing path in `sheet.rs`
   (`read_service_account_key` → `ServiceAccountAuthenticator` → hub). Unchanged.
 - **OAuth2** (`--oauth-client`):
   - `read_application_secret(path)`; if `client_id` / `client_secret` are missing or

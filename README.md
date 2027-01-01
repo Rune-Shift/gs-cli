@@ -76,7 +76,7 @@ gs delete --dry-run --f B=done
 
 | Flag | Used with | What it does |
 |---|---|---|
-| `--credential <PATH>` | auth | path to a service-account JSON key |
+| `--service-account <PATH>` | auth | path to a service-account JSON key |
 | `--oauth-client <PATH>` | auth | path to an OAuth client config (Google's download, as-is) |
 | `--sheet-id <ID>` | all | spreadsheet ID |
 | `--sheet-name <TAB>` | all | tab (sheet) name |
@@ -89,12 +89,12 @@ gs delete --dry-run --f B=done
 
 Two methods. The flag you pass decides which one:
 
-- `--credential` → service account
+- `--service-account` → service account
 - `--oauth-client` → OAuth2 (your Google account)
 
 Passing both, or neither, is an error.
 
-### Service account — `--credential`
+### Service account — `--service-account`
 
 A service account is a Google account for apps. No browser needed.
 
@@ -102,7 +102,7 @@ A service account is a Google account for apps. No browser needed.
    [Google's guide](https://developers.google.com/workspace/guides/create-credentials#service-account-credentials).
 2. Share your spreadsheet with the service account's email address
    (**Editor** if you want to use post/patch/delete).
-3. Pass the key file: `gs --credential /path/to/key.json ...`
+3. Pass the key file: `gs --service-account /path/to/key.json ...`
 
 ### OAuth2 — `--oauth-client`
 
@@ -120,6 +120,6 @@ stores tokens, never the client config.
 
 ## Rules that apply everywhere
 
-- Exit code `0` = success, `1` = error.
+- Exit code `0` = success, `1` = error, `2` = bad command line.
 - Data goes to stdout; errors go to stderr.
 - Matching is exact and case-sensitive. `--f A=` matches empty cells.
