@@ -5,205 +5,167 @@ Where the two disagree, the spec wins.
 
 ---
 
-## Starting point
+## Layout
 
-The old CLI (`add` / `done` / `fetch`, a PR tracker) is replaced entirely.
-
-- **Keep**: `error.rs` (as-is), `sheet.rs` (API plumbing — extended, not rewritten).
-- **Delete**: `gs_args.rs`, `gs_sheet.rs`, `sheet_model.rs`, `print.rs` — all
-  PR-tracker leftovers.
-- **Rewrite**: `main.rs`.
-- **Dependencies**: no new crates.
-  - Remove `regex` (unused) and `colored` (errors go to plain stderr).
-  - Add the `preserve_order` feature to `serde_json` — output keys must come out in
-    sheet order (`Z` before `AA`); the default map sorts alphabetically, which is wrong.
-  - Everything OAuth2 needs is already in the tree: `google-sheets4` re-exports
-    `yup-oauth2` (v9.0.0) as `google_sheets4::oauth2` — installed-app flow, localhost
-    listener, token persistence, refresh, and a pluggable flow delegate. Verified
-    against the vendored source.
-
-Bugs in the old code that the new design removes by construction: `exit(0)` on error,
-the `info[0]` panic, ragged-row indexing, `HashMap` key ordering.
-
----
-
-## Modules
+The original design planned one module per concern (`args.rs`, `auth.rs`, `column.rs`,
+`range.rs`, `filter.rs`, `render.rs`, `commands.rs`, `error.rs`). The shipped code
+collapsed that: everything sheet-related lives in `sheet/sheet.rs`, the column math is
+`utils/column_util.rs`, the output shape is `models/sheet_model.rs`, and `error.rs` was
+replaced by `anyhow` end to end. `print.rs` survived from the old CLI.
 
 | File | Role |
 |---|---|
-| `main.rs` | entry: parse, connection gates, dispatch, exit codes |
-| `args.rs` | clap definitions: global flags + four commands |
-| `auth.rs` | flags → connected `Sheets` hub; token cache; browser open |
-| `sheet.rs` | thin Sheets API wrappers (kept, extended) |
-| `column.rs` | column letters ↔ numbers, validation (§2) |
-| `range.rs` | parse `--range` into a column span |
-| `filter.rs` | parse `--f` / `--d`, match rows |
-| `render.rs` | rows → output JSON (§3) |
-| `commands.rs` | the four commands' orchestration |
-| `error.rs` | kept as-is |
+| `main.rs` | entry: parse, gates (exit 2), build `Sheet`, dispatch, print the result and exit |
+| `cli_args/gs_args.rs` | clap definitions: four global flags + the four subcommands and their args |
+| `delegates/browser_delegate.rs` | `InstalledFlowDelegate` that opens the system browser for OAuth consent |
+| `models/sheet_model.rs` | `SheetModel { range, values }` — the `get` output shape (§3) |
+| `print.rs` | `fprint`: message → stdout (exit 0) or stderr (any other code), then `process::exit` |
+| `sheet/sheet.rs` | `Sheet`: both auth constructors, the four commands, every API call, and all parsing/filter helpers |
+| `utils/column_util.rs` | column letters ↔ 1-based indices, A1-range column bounds, start-row extraction |
+
+Dependencies: `google-sheets4` (re-exports `yup-oauth2` 9.0 — installed-app flow, token
+persistence, refresh), `clap` (derive), `tokio`, `hyper` + `hyper-rustls`, `serde_json`
+with `preserve_order` and `indexmap` — output keys and rows must come out in sheet
+order (`Z` before `AA`); the default map sorts alphabetically, which is wrong.
+`anyhow` for errors. (`regex` is still in Cargo.toml but unused.)
+
+The old CLI's bugs are gone by construction: `exit(0)` on error, the `info[0]` panic,
+ragged-row indexing, `HashMap` key ordering in the output.
 
 ---
 
-## CLI shape (`args.rs`)
+## CLI (`cli_args/gs_args.rs`)
 
-Globals: `--credential`, `--oauth-client`, `--sheet-id`, `--sheet-name` (plain
-strings; presence and the auth pair are checked in `main.rs`, not clap — clap can't
-express "exactly one of two").
+Globals are long-only: `--service-account`, `--oauth-client`, `--sheet-id`,
+`--sheet-name`. The auth pair and the sheet presence are checked in `main.rs`, not clap
+— clap can't express "exactly one of two". `--sheet-id`/`--sheet-name` are plain
+`String`s: a missing flag yields the empty string, which the gate catches.
 
 | Command | Flags |
 |---|---|
-| `get` | `--range`, `--f` (repeatable) |
-| `post` | `--d` (repeatable, at least one) |
-| `patch` | `--f` (at least one), `--range`, `--d` (repeatable, at least one), `--dry-run` |
-| `delete` | `--f` (at least one), `--range`, `--dry-run` |
+| `get` | `-r/--range`, `-f/--filter` (repeatable) |
+| `post` | `-d/--data` (required, repeatable) |
+| `patch` | `-d/--data` (required, repeatable), `-f/--filter` (required, repeatable), `-r/--range`, `--dry-run` |
+| `delete` | `-f/--filter` (required, repeatable), `-r/--range`, `--dry-run` |
 
-Parse with `try_parse()`: clap's own usage errors exit 2, the spec says 1 = any
-error — so print the clap error to stderr and exit 1.
+`post`, `patch` and `delete` carry `arg_required_else_help`: a bare invocation prints
+the subcommand's help. Parse with `parse()`: clap's own usage errors exit 2, matching
+the spec (§5: `2` = bad command line).
 
 ---
 
 ## Flow (`main.rs`)
 
-1. Parse args.
-2. Gates, in order: exactly one of `--credential` / `--oauth-client`; `--sheet-id`
-   and `--sheet-name` present. Any failure → stderr, exit 1.
-3. Build the hub (`auth.rs`).
-4. Dispatch to `commands.rs`.
-5. Every error → stderr, exit 1. Success: writes print nothing; `get` and `--dry-run`
-   print JSON to stdout.
+1. `GSArgs::parse()`.
+2. Gates, in order, each exit 2: neither auth flag passed; both passed; `--sheet-id`
+   empty; `--sheet-name` empty.
+3. Build the `Sheet` — `with_oauth_client` or `with_service_account`, depending on which
+   auth flag was passed.
+4. Dispatch to `Sheet::get` / `post` / `patch` / `delete`.
+5. Errors → `fprint(&format!("{error:#}"), 1)` — `{:#}` prints anyhow's full context
+   chain (`Not an OAuth client file: Unknown application secret format`), not just the
+   outermost wrapper. Success → `fprint(&msg, 0)`: the command's message on stdout.
+   `fprint` exits the process, so there is no path that returns a wrong exit code.
 
 No config file, no env vars — every value arrives as a flag (spec §8).
 
 ---
 
-## Auth (`auth.rs`)
+## Auth (`sheet.rs`)
 
-Both methods produce the same hub type — `Sheets<HttpsConnector<HttpConnector>>` —
-so command code never knows which auth was used.
+Both constructors produce the same `Sheet` wrapping `Sheets<HttpsConnector<HttpConnector>>`
+— command code never knows which auth was used.
 
-- **Service account** (`--credential`): the existing path in `sheet.rs`
-  (`read_service_account_key` → `ServiceAccountAuthenticator` → hub). Unchanged.
+- **Service account** (`--service-account`): `read_service_account_key(path)` →
+  `ServiceAccountAuthenticator` → `Sheets::new`.
 - **OAuth2** (`--oauth-client`):
-  - `read_application_secret(path)`; if `client_id` / `client_secret` are missing or
-    empty → error "not an OAuth client file".
+  - `read_application_secret(path)`; a wrong or malformed file fails here — one
+    `with_context` ("Not an OAuth client file") covers the case, and `{:#}` shows the
+    underlying cause.
   - `InstalledFlowAuthenticator::builder(secret, InstalledFlowReturnMethod::HTTPRedirect)`
-    `.persist_tokens_to_disk(~/.config/gs/oauth_token.json)` → authenticator.
-  - Browser: the default delegate only *prints* the consent URL. A small custom
-    `InstalledFlowDelegate` spawns the system opener (`open` on macOS, `xdg-open`
-    on Linux) with the URL — that's how "gs opens the browser" becomes true. The
-    localhost listener is the library's (`HTTPRedirect`).
-  - Token cache: create `~/.config/gs/` and the file up front with mode `0600`
-    (`std::os::unix::fs::PermissionsExt`); the library's writes then keep those
-    permissions. Cache holds tokens only — the client file is passed every run and
-    needed for refresh (spec §8).
-  - Scope: one constant, `https://www.googleapis.com/auth/spreadsheets`.
-- **Scope on every call**: generated calls fall back to the *Drive* scope when none
-  is set. So every call builder gets `.add_scope(SCOPE)` explicitly — for both auth
-  methods. One constant, applied in `sheet.rs`.
+    with `.flow_delegate(Box::new(BrowserDelegate))` and
+    `.persist_tokens_to_disk(~/.config/gs/oauth_token.json)`.
+  - `create_dir_all(~/.config/gs)` is load-bearing: yup-oauth2 creates the token *file*
+    (mode 0600) but not parent directories.
+  - `BrowserDelegate` (`delegates/browser_delegate.rs`) spawns the system opener
+    (`open` on macOS, `xdg-open` on Linux) with the consent URL; if that fails it prints
+    the URL to stderr. That's how "gs opens the browser" becomes true. The localhost
+    listener is the library's (`HTTPRedirect`).
+  - The cache holds tokens only — the client file is passed every run and needed for
+    refresh (spec §8).
+- **Scope on every call**: generated calls fall back to the *Drive* scope when none is
+  set. So every call builder gets
+  `.add_scope("https://www.googleapis.com/auth/spreadsheets")` explicitly — for both
+  auth methods.
 
 ---
 
-## API calls (`sheet.rs`)
+## Commands (`sheet.rs`)
 
-| Wrapper | Call | Parameters |
-|---|---|---|
-| `fetch` | `values.get` | range `{sheet}!{R}`, `R` = `--range` or default `A:ZZZ`; `value_render_option = FORMATTED_VALUE` (explicit — §1 says formatted values) |
-| `append` | `values.append` | range `{sheet}!A1`; all rows in one request; `value_input_option = USER_ENTERED`; `insert_data_option = INSERT_ROWS`; one call per `post` |
-| `update` | `values.batchUpdate` | kept from old code (already `USER_ENTERED`); used by `patch`: one `ValueRange` per named column, range `{sheet}!{COL}{row}` |
-| `delete_rows` | `spreadsheets.batchUpdate` | one `deleteDimension` request per matched row (`ROWS`, 0-based start/end), sorted bottom-up; one call |
-| `sheet_id` | `spreadsheets.get` | resolves tab name → numeric sheet id (`deleteDimension` takes numbers, not names). Delete path only |
+Shared helpers: `resolve_range` (`--range` or the default `A:ZZZ`);
+`process_filter_data` (each `--filter` split on the first `=`, column validated —
+non-empty ASCII letters, uppercased — collected into a `HashMap<column, Vec<value>>`, so
+a repeated column becomes an OR); `guard_filters` (filter columns must be inside the
+resolved range); `fetch_data` (one `values.get` on `{sheet}!{range}`); `filter_data`
+(keep rows that carry *every* filter column and match *any* of that column's values —
+AND across columns, OR within one; exact, case-sensitive; `A=` matches `""`).
 
-`post` validation lives in `commands.rs`, not here: each `--d` parses as a JSON
-array of strings (anything else → error), at least one `--d`. An empty array `[]`
-is an all-empty row (allowed); if the API rejects it, the error surfaces as-is.
+Row numbering comes from the **response's** `range`, never the request (§9):
+`get_start_padding` extracts the start row (fallback: row 1) and `column_range_to_index`
+the range's first column; rows are padded to the widest, so every row carries the same
+keys, and keys run in sheet order.
 
----
+- **`get`** — fetch → filter → serialize the `SheetModel` (§3's shape) → stdout.
+- **`post`** — each `--data` must parse as a JSON array of strings; one `values.append`
+  (`USER_ENTERED`, `INSERT_ROWS`); success: `N row(s) posted to sheet <tab>`.
+- **`patch`** — fetch → filter → gate: 0 matches → "No match found for filter …";
+  2+ → "Matched N rows. Nothing written; narrow the selector with --filter or --range";
+  exactly 1 → either `--dry-run` (prints `{"current": …, "updated": …}`) or one
+  `ValueRange` per `--data` column (`{sheet}!{COL}{row}`) in a single
+  `values.batchUpdate` (`USER_ENTERED`). A duplicate column in `--data` is an error.
+  Success: `Column(s) […] at row N have been updated`.
+- **`delete`** — fetch → filter → empty result → `Nothing to delete` (exit 0);
+  `--dry-run` → header `N row(s) to delete:` + the matched rows as JSON; otherwise
+  resolve the tab name → numeric sheet id via `spreadsheets.get`, then one
+  `deleteDimension` request per matched row, bottom-up, in a single
+  `spreadsheets.batchUpdate`. Success: `N row(s) [rows] deleted` (the row list is
+  re-sorted ascending for the message; the requests themselves go bottom-up so row
+  numbers never shift mid-operation).
 
-## Row numbers
+Known warts (none are spec violations):
 
-Taken from the **response's** `range`, per spec §9: parse the start row/column from
-strings like `Sheet!A5:D20`; a column-only response (`Sheet!A:ZZZ`) means row 1.
-Match index + origin = the sheet row, used for `patch` writes and `delete`
-dimensions. Row numbers are internal — never printed.
-
----
-
-## Pure logic (no network, unit-tested)
-
-- **`column.rs`** — parse letters → number (bijective base-26: `Z=26`, `AA=27`,
-  `ZZ=702`, `AAA=703`), input uppercased; number → letters for output keys.
-  Non-letters → error. Tests: the four anchors above, `a` → `A`, `1A` and `A1`
-  rejected.
-- **`range.rs`** — parse `I:J`, `A1:D10`, `A5:A` into a column span (and row
-  bounds when given). Unparseable input is passed through to the API untouched —
-  the API's error surfaces; gs doesn't invent a second parser's opinion.
-- **`filter.rs`** —
-  - parse `COL=VALUE`: split on the **first `=`**; validate `COL` via `column.rs`;
-    `--f` column outside the range span → error "column C is outside range A:B".
-  - matching: same column repeated → OR, different columns → AND; exact,
-    case-sensitive; `A=` matches empty cells (`""`, no special case).
-  - tests: AND, OR, `x=y` values, empty value, outside-range error, case
-    sensitivity.
-- **`render.rs`** —
-  - pad ragged rows to the widest output row (§4); every value a string (non-string
-    cells coerced — shouldn't happen under `FORMATTED_VALUE`).
-  - keys: columns from the range origin across the padded width; columns beyond the
-    widest row are not printed (§3 "only used columns"), empty columns in between
-    stay in place.
-  - keys inserted in numeric column order into a `preserve_order` map — `Z` before
-    `AA`.
-  - no rows, or nothing to print → `{}`.
-  - **one edge the spec doesn't cover, ruling here**: when `--f` is present, the
-    filter's columns are always among the keys, even if every matched value is
-    empty. Otherwise `delete --dry-run --f A=` on empty rows would print `{}` while
-    the real delete would remove rows — the preview must show what it acts on.
-  - tests: padding, `Z`/`AA` order, `{}` cases, empty column kept in place, filter
-    columns always present.
+- `process_filter_data` uses a `HashMap`, so the "Filter column(s) [...] are not inside
+  range" error lists columns in nondeterministic order across runs.
+- Messages read "Filter column(s) … are" / "Column(s) … have" even for a single column.
+- The global flags carry no `help` text, so they don't show in `--help`.
 
 ---
 
-## Commands (`commands.rs`)
+## column_util.rs
 
-- **`get`** — fetch → filter → render → stdout.
-- **`post`** — validate `--d`s → `append` → silent.
-- **`patch`** — fetch → filter → gate (0 matches → "no match"; 2+ → "matched N
-  rows — nothing written"; both exit 1) → build one `ValueRange` per `--d`
-  (validate columns, reject duplicate columns) → `update` → silent.
-  `--dry-run`: stop after the gate, render the matched row, exit 0.
-- **`delete`** — fetch → filter → 0 matches: silent exit 0 → resolve sheet id →
-  `delete_rows` → silent. `--dry-run`: render the matched rows, exit 0.
-- `patch` and `delete` share one fetch → filter → gate path; only the write step
-  (and the dry-run stop) differs.
-
----
-
-## Build order
-
-Each step: `cargo build` + `cargo test` green before the next.
-
-1. `column.rs` + tests — pure, no network.
-2. `args.rs` + `main.rs` skeleton — gates and exit codes; commands stubbed.
-3. `auth.rs` — both methods compile; OAuth smoke is manual (needs a browser).
-4. `sheet.rs` wrappers — scope constant applied everywhere.
-5. `range.rs`, `filter.rs`, `render.rs` + tests — pure.
-6. `get` end-to-end — first live run.
-7. `post`.
-8. `patch` + `--dry-run`.
-9. `delete` + `--dry-run`.
-10. Cleanup — old modules and `regex`/`colored` gone; full test pass.
+- `index_to_column_name` / `column_to_index`: bijective base-26 (`Z=26`, `AA=27`,
+  `ZZ=702`, `AAA=703`); index 0 panics; non-alphabetic input produces a garbage index
+  via byte arithmetic rather than an error — callers must validate first (`valid_column`
+  in `sheet.rs` does).
+- `column_range_to_index`: sheet-prefixed A1 range → 1-based column bounds; needs both
+  a `!` and a `:`.
+- `get_start_padding`: the start row of a sheet-prefixed range; `None` when there is no
+  row number (column-only ranges, missing `!`). Quoted sheet names are fine — only what
+  follows the last `!` matters.
+- Unit tests: deliberately deferred — §9's testing promise is still open.
 
 ---
 
 ## Live checklist (manual — no automated probing)
 
-- `get` whole sheet, with `--range`, with `--f` (AND, OR, empty value).
+- `get` whole sheet, with `--range`, with `--filter` (AND, OR, empty value).
 - `post` → `get` round trip; `"030"` reads back `"30"` (documented consequence).
 - `post` with padding (data starting at column D) lands after the last data row —
   confirms the `A1` append range behaves when column A is empty.
 - `patch`: single match writes; 0 and 2+ matches error and write nothing; only
   named columns change.
-- `delete`: scattered rows all removed bottom-up; 0 matches silent, exit 0.
-- `--dry-run` output identical to `get` for the same selector.
-- Exit codes 0/1 everywhere; data on stdout, errors on stderr.
+- `delete`: scattered rows all removed bottom-up; 0 matches prints `Nothing to delete`,
+  exit 0.
+- Exit codes 0/1/2; data on stdout, errors on stderr.
 - OAuth: first run opens the browser, second run silent; token file mode `0600`.
-- Both auth flags, or neither → error, exit 1.
+- Both auth flags, or neither → error, exit 2.

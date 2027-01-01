@@ -1,64 +1,62 @@
-mod error;
-mod gs_args;
-mod gs_sheet;
+mod cli_args;
+mod delegates;
+mod models;
 mod print;
 mod sheet;
-mod sheet_model;
+mod utils;
 
-use crate::gs_args::{Command, GSArgs, GitBranch};
-use crate::print::{fprint, MessageType};
+use crate::cli_args::gs_args::{Command, GSArgs};
+use crate::print::fprint;
+use crate::sheet::sheet::Sheet;
+use anyhow::Result;
 use clap::Parser;
-use std::process;
 
 #[tokio::main]
 async fn main() {
     let args = GSArgs::parse();
 
-    let credentials = args.credential.as_str();
+    let service_account = args.service_account.as_deref().unwrap_or("");
+    let oauth_client = args.oauth_client.as_deref().unwrap_or("");
+
+    if service_account.is_empty() && oauth_client.is_empty() {
+        fprint("Pass either --service-account or --oauth-client", 2);
+    }
+
+    if !service_account.is_empty() && !oauth_client.is_empty() {
+        fprint("Only 1 auth flow is supported at a time", 2);
+    }
+
     let sheet_id = args.sheet_id.as_str();
     let sheet_name = args.sheet_name.as_str();
 
-    if credentials.is_empty() {
-        fprint("Credential is missing".to_string(), MessageType::Error);
-        process::exit(0);
-    }
-
     if sheet_id.is_empty() {
-        fprint("Sheet ID is missing".to_string(), MessageType::Error);
-        process::exit(0);
+        fprint("Sheet ID is missing", 2);
     }
 
     if sheet_name.is_empty() {
-        fprint("Sheet name is missing".to_string(), MessageType::Error);
-        process::exit(0);
+        fprint("Sheet name is missing", 2);
     }
 
-    let hub = match sheet::get(credentials.to_string()).await {
-        Ok(sheet) => sheet,
-        Err(error) => {
-            fprint(error.to_string(), MessageType::Error);
-            process::exit(0);
-        }
+    let sheet = if service_account.is_empty() {
+        Sheet::with_oauth_client(sheet_id, sheet_name, oauth_client).await
+    } else {
+        Sheet::with_service_account(sheet_id, sheet_name, service_account).await
     };
 
-    let command_result = match args.command {
-        Command::Add(pr_data) => gs_sheet::add(&hub, pr_data, sheet_id, sheet_name).await,
-        Command::Done(branch) => match branch.command {
-            GitBranch::Rc(pr_title) => {
-                gs_sheet::done(&hub, pr_title.title, "rc", sheet_id, sheet_name).await
-            }
-            GitBranch::Master(pr_title) => {
-                gs_sheet::done(&hub, pr_title.title, "master", sheet_id, sheet_name).await
-            }
-        },
-        Command::Fetch => gs_sheet::fetch(&hub, sheet_id, sheet_name).await,
+    let sheet = match sheet {
+        Ok(val) => val,
+        Err(error) => fprint(&format!("{error:#}"), 1),
+    };
+
+    let command_result: Result<String> = match args.command {
+        Command::Get(args) => sheet.get(args).await,
+        Command::Post(args) => sheet.post(args).await,
+        Command::Patch(args) => sheet.patch(args).await,
+        Command::Delete(args) => sheet.delete(args).await,
     };
 
     match command_result {
-        Ok(sheet) => fprint(sheet, MessageType::Success),
-        Err(error) => {
-            fprint(error.to_string(), MessageType::Error);
-            process::exit(0);
-        }
-    }
+        Ok(sheet) => fprint(&sheet, 0),
+        Err(error) => fprint(&format!("{error:#}"), 1),
+    };
 }
