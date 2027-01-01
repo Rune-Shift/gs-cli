@@ -14,7 +14,7 @@ use clap::Parser;
 async fn main() {
     let args = GSArgs::parse();
 
-    let credentials = args.credential.as_deref().unwrap_or("");
+    let credentials = args.service_account.as_deref().unwrap_or("");
     let oauth_client = args.oauth_client.as_deref().unwrap_or("");
 
     if credentials.is_empty() && oauth_client.is_empty() {
@@ -22,6 +22,10 @@ async fn main() {
             "Pass either service account credential or the oauth client information",
             2,
         );
+    }
+
+    if !credentials.is_empty() && !oauth_client.is_empty() {
+        fprint("Only 1 auth flow is supported at a time", 2);
     }
 
     let sheet_id = args.sheet_id.as_str();
