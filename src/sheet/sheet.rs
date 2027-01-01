@@ -358,7 +358,11 @@ fn process_filter_data(raw_filters: &Vec<String>) -> Result<HashMap<String, Vec<
 /// Checks if the passed column name is a valid name
 fn valid_column(col: &str) -> Option<String> {
     let up = col.to_ascii_uppercase();
-    if up.is_empty() || up.chars().all(|c| c.is_ascii_alphabetic()) {
+    if up.is_empty() {
+        return None;
+    }
+
+    if up.chars().all(|c| c.is_ascii_alphabetic()) {
         Some(up)
     } else {
         None
