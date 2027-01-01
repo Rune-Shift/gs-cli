@@ -40,6 +40,14 @@ release-manager CLI (`add` / `done` / `fetch`, a PR tracker) is replaced entirel
   Successful writes print a success message. Data goes to stdout, errors to stderr.
 - **Exit codes**: `0` success, `1` error, `2` bad command line — including a missing
   auth flag, both auth flags at once, or a missing `--sheet-id` / `--sheet-name`.
+- **Binaries**: prebuilt binaries for six platforms are committed under `binary/` —
+  macOS (arm64, x86-64), Linux (arm64, x86-64; static musl), Windows (x86-64, arm64).
+
+### Changed
+
+- `hyper-rustls` bumped 0.23 → 0.25, unifying the TLS stack on rustls 0.22 / ring 0.17
+  and dropping the duplicated rustls 0.20 / ring 0.16 tree — required to build the
+  Windows arm64 binary.
 
 ### Removed
 
