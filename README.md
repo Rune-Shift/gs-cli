@@ -5,6 +5,23 @@ A CLI for CRUD operations on Google Sheets: `get`, `post`, `patch`, `delete`.
 Every command needs `--sheet-id <ID>` (the spreadsheet ID) and `--sheet-name <TAB>`
 (the tab name), plus one auth flag (see [Auth](#auth)).
 
+## Download
+
+Prebuilt binaries live in the [`binary/`](binary) directory of this repository —
+download the file for your platform and put it on your `PATH`:
+
+| Platform | File |
+|---|---|
+| macOS, Apple Silicon | [`binary/mac/arm/gs`](binary/mac/arm/gs) |
+| macOS, Intel | [`binary/mac/x86/gs`](binary/mac/x86/gs) |
+| Linux, x86-64 (static) | [`binary/linux/x86/gs`](binary/linux/x86/gs) |
+| Linux, arm64 (static) | [`binary/linux/arm/gs`](binary/linux/arm/gs) |
+| Windows, x86-64 | [`binary/windows/x86/gs.exe`](binary/windows/x86/gs.exe) |
+| Windows, arm64 | [`binary/windows/arm/gs.exe`](binary/windows/arm/gs.exe) |
+
+No installer, no dependencies. The macOS builds are unsigned — if Gatekeeper blocks
+the first run, allow it under **System Settings → Privacy & Security**.
+
 ## Commands
 
 ### `gs get` — read
