@@ -11,7 +11,6 @@ hyper-rustls = { version = "0.23.2", features = ["http1", "http2"] }
 serde_derive = "1.0"
 serde = "^1.0"
 serde_json = { version = "1.0.117", features = ["preserve_order"] }
-regex = "1.10.5"
 clap = { version = "4.5.7", features = ["derive"] }
 indexmap = { version = "2.15.0", features = ["serde"] }
 # Error Handling
