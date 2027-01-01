@@ -1,4 +1,4 @@
-use std::{any::type_name_of_val, collections::HashMap};
+use std::{any::type_name_of_val, collections::HashMap, env::var, fs::create_dir_all, path::Path};
 
 use anyhow::{anyhow, Context, Ok, Result};
 use google_sheets4::{
@@ -7,6 +7,7 @@ use google_sheets4::{
         BatchUpdateSpreadsheetRequest, BatchUpdateValuesRequest, DeleteDimensionRequest,
         DimensionRange, Request, ValueRange,
     },
+    oauth2::{read_application_secret, InstalledFlowAuthenticator, InstalledFlowReturnMethod},
 };
 
 use hyper::client::HttpConnector;
@@ -18,6 +19,7 @@ use sheets4::{oauth2, oauth2::ServiceAccountAuthenticator, Sheets};
 
 use crate::{
     cli_args::gs_args::{DeleteArgs, GetArgs, PatchArgs, PostArgs},
+    delegates::browser_delegate::BrowserDelegate,
     models::sheet_model::SheetModel,
     utils::column_util::{
         column_range_to_index, column_to_index, get_start_padding, index_to_column_name,
@@ -33,6 +35,41 @@ pub struct Sheet {
 }
 
 impl Sheet {
+    pub async fn with_oauth_client(id: &str, name: &str, path: &str) -> Result<Sheet> {
+        let app_secret = read_application_secret(path)
+            .await
+            .with_context(|| "Not an OAuth client file")?;
+
+
+        let home_dir = var("HOME").with_context(|| "Could not resolve home directory")?;
+        let token_dir = Path::new(&home_dir).join(".config").join("gs");
+
+        create_dir_all(&token_dir).with_context(|| "Could not create the token directory")?;
+
+        let authorization = InstalledFlowAuthenticator::builder(
+            app_secret,
+            InstalledFlowReturnMethod::HTTPRedirect,
+        )
+        .flow_delegate(Box::new(BrowserDelegate))
+        .persist_tokens_to_disk(token_dir.join("oauth_token.json"))
+        .build()
+        .await
+        .with_context(|| "Could not build the OAuth2 connection")?;
+
+        let connector = HttpsConnectorBuilder::new()
+            .with_native_roots()
+            .https_or_http()
+            .enable_http1()
+            .enable_http2()
+            .build();
+
+        Ok(Sheet {
+            id: id.to_string(),
+            name: name.to_string(),
+            client: Sheets::new(Client::builder().build(connector), authorization),
+        })
+    }
+
     pub async fn with_service_account(id: &str, name: &str, path: &str) -> Result<Sheet> {
         let credentials = oauth2::read_service_account_key(path)
             .await
