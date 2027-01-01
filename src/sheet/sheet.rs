@@ -170,7 +170,7 @@ impl Sheet {
                     let updated_columns: Vec<String> =
                         data.into_iter().map(|(column, _)| column).collect();
                     Ok(format!(
-                        "Column(s) [{}] at row {} has been updated",
+                        "Column(s) [{}] at row {} have been updated",
                         updated_columns.join(", "),
                         position
                     ))
