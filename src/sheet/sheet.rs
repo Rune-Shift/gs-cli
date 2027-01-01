@@ -1,4 +1,4 @@
-use std::{any::type_name_of_val, collections::HashMap, env::var, fs::create_dir_all, path::Path};
+use std::{any::type_name_of_val, env::var, fs::create_dir_all, path::Path};
 
 use anyhow::{anyhow, Context, Ok, Result};
 use google_sheets4::{
@@ -39,7 +39,6 @@ impl Sheet {
         let app_secret = read_application_secret(path)
             .await
             .with_context(|| "Not an OAuth client file")?;
-
 
         let home_dir = var("HOME").with_context(|| "Could not resolve home directory")?;
         let token_dir = Path::new(&home_dir).join(".config").join("gs");
@@ -348,7 +347,7 @@ fn process_sheet_data(range: &str, raw_values: Option<Vec<Vec<Value>>>) -> Resul
 /// Applies [filters] to [SheetData]
 ///
 /// Triggered by passing --filter args
-fn filter_data(data: SheetData, filters: &HashMap<String, Vec<String>>) -> SheetData {
+fn filter_data(data: SheetData, filters: &IndexMap<String, Vec<String>>) -> SheetData {
     let filtered: SheetData = data
         .into_iter()
         .filter(|(_, row)| {
@@ -372,8 +371,8 @@ fn filter_data(data: SheetData, filters: &HashMap<String, Vec<String>>) -> Sheet
 }
 
 /// Processes the filters passed through args
-fn process_filter_data(raw_filters: &Vec<String>) -> Result<HashMap<String, Vec<String>>> {
-    let mut filters = HashMap::<String, Vec<String>>::new();
+fn process_filter_data(raw_filters: &Vec<String>) -> Result<IndexMap<String, Vec<String>>> {
+    let mut filters = IndexMap::<String, Vec<String>>::new();
 
     for raw_filter in raw_filters {
         let (column, value) = match raw_filter.split_once("=") {
@@ -410,7 +409,7 @@ fn valid_column(col: &str) -> Option<String> {
 /// are in range of the resolved range.
 ///
 /// If not, error is returned
-fn guard_filters(args_range: &str, filters: &HashMap<String, Vec<String>>) -> Result<()> {
+fn guard_filters(args_range: &str, filters: &IndexMap<String, Vec<String>>) -> Result<()> {
     let (min, max) = column_range_to_index(&format!("name!{}", args_range))
         .context("Could not parse the range")?;
 
@@ -494,7 +493,7 @@ fn process_patch_args_data(args_data: Vec<String>) -> Result<Vec<(String, String
 async fn fetch_data(
     sheet: &Sheet,
     range: &str,
-    filters: &HashMap<String, Vec<String>>,
+    filters: &IndexMap<String, Vec<String>>,
 ) -> Result<SheetModel> {
     let (_, response) = sheet
         .client
