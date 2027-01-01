@@ -53,11 +53,13 @@ pub fn column_to_index(name: String) -> u32 {
     index
 }
 
-/// Extracts the starting row number from an A1 notation range:
-/// "B10:E15" → 10, "Sheet1!A5:C10" → 5, "5:10" → 5.
+/// Extracts the starting row number from a sheet-prefixed A1 notation range:
+/// "Sheet1!A5:C10" → 5, "Sheet1!B10:E15" → 10, "Sheet1!5:10" → 5.
 ///
-/// Returns `None` for column-only ranges ("A:ZZZ") and malformed input,
-/// since no row number is present to extract.
+/// Returns `None` when there is no row number to extract: a range without the
+/// sheet prefix ("B10:E15"), a column-only range ("Sheet1!A:ZZZ"), or other
+/// malformed input. Quoted sheet names as the API echoes them
+/// ("'Sheet 1'!A5:C10") are fine — only what follows the last `!` matters.
 pub fn get_start_padding(range: &str) -> Option<u32> {
     let split = range.rsplit_once("!");
 
