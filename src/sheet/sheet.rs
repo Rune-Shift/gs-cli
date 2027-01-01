@@ -56,7 +56,7 @@ impl Sheet {
         .with_context(|| "Could not build the OAuth2 connection")?;
 
         let connector = HttpsConnectorBuilder::new()
-            .with_native_roots()
+            .with_native_roots()?
             .https_or_http()
             .enable_http1()
             .enable_http2()
@@ -80,7 +80,7 @@ impl Sheet {
             .with_context(|| "There was an error trying to build connection with authenticator")?;
 
         let connector = HttpsConnectorBuilder::new()
-            .with_native_roots()
+            .with_native_roots()?
             .https_or_http()
             .enable_http1()
             .enable_http2()

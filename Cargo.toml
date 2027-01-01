@@ -7,7 +7,7 @@ edition = "2021"
 google-sheets4 = "5.0.4"
 tokio = { version = "1.26.0", features = ["full"] }
 hyper = "0.14.24"
-hyper-rustls = { version = "0.23.2", features = ["http1", "http2"] }
+hyper-rustls = { version = "0.25.0", features = ["http1", "http2"] }
 serde_derive = "1.0"
 serde = "^1.0"
 serde_json = { version = "1.0.117", features = ["preserve_order"] }
