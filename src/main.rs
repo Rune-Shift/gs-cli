@@ -45,7 +45,7 @@ async fn main() {
 
     let sheet = match sheet {
         Ok(val) => val,
-        Err(error) => fprint(&error.to_string(), 1),
+        Err(error) => fprint(&format!("{error:#}"), 1),
     };
 
     let command_result: Result<String> = match args.command {
@@ -57,6 +57,6 @@ async fn main() {
 
     match command_result {
         Ok(sheet) => fprint(&sheet, 0),
-        Err(error) => fprint(&error.to_string(), 1),
+        Err(error) => fprint(&format!("{error:#}"), 1),
     };
 }
