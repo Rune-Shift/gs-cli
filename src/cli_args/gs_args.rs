@@ -47,7 +47,7 @@ pub struct GetArgs {
     #[arg(short, long)]
     pub range: Option<String>,
 
-    /// rows to select, COL_VALUE; repeatable (same column = OR)
+    /// rows to select, COL=VALUE; repeatable (same column = OR)
     #[arg(short, long)]
     pub filter: Vec<String>,
 }
