@@ -1,4 +1,5 @@
 mod cli_args;
+mod delegates;
 mod models;
 mod print;
 mod sheet;
@@ -36,7 +37,13 @@ async fn main() {
         fprint("Sheet name is missing", 2);
     }
 
-    let sheet = match Sheet::with_service_account(sheet_id, sheet_name, service_account).await {
+    let sheet = if service_account.is_empty() {
+        Sheet::with_oauth_client(sheet_id, sheet_name, oauth_client).await
+    } else {
+        Sheet::with_service_account(sheet_id, sheet_name, service_account).await
+    };
+
+    let sheet = match sheet {
         Ok(val) => val,
         Err(error) => fprint(&error.to_string(), 1),
     };
